@@ -1183,7 +1183,8 @@ func (c *Controller) TryEnqueueAndSteer(req InboxRequest) (sessioninbox.InboxRec
 // TryEnqueueAndSteerForTurn preserves the durable fallback semantics while
 // fencing the mid-turn steer against the exact lifecycle turn observed by the
 // caller. If that turn has already ended, the instruction remains a queued
-// follow-up and is never injected into a replacement turn.
+// follow-up and is never injected into a replacement turn. tl2652: admission
+// is the shared predicate (inbox_steer_admission.go), same as the strict entry.
 func (c *Controller) TryEnqueueAndSteerForTurn(turnID string, req InboxRequest) (sessioninbox.InboxReceipt, error) {
 	turnID = strings.TrimSpace(turnID)
 	if turnID == "" {

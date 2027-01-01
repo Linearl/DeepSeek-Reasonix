@@ -39,6 +39,7 @@ import { Activity, BarChart3, Download, ExternalLink, PieChart, Plus, RefreshCw,
 import { createSafeMeasureElement, createSafeObserveElementRect } from "../lib/virtualViewport";
 import { Tooltip } from "./Tooltip";
 import { AnchoredPopover } from "./AnchoredPopover";
+import { SettingsSelect } from "./SettingsSelect";
 import {
   app,
   type TasklistBoardOpenResult,
@@ -55,6 +56,7 @@ import {
 import type { SettingsView } from "../lib/settingsViewTypes";
 import type { ProjectNode, TabMeta } from "../lib/types";
 import { findProjectNodeForTab } from "../lib/tabHoverCard";
+import { tasklistKeyedFilterOptions, tasklistStatusFilterOptions, tasklistTargetFilterOptions } from "../lib/tasklistFilterOptions";
 import {
   clearTasklistFilters,
   hasActiveTasklistFilters,
@@ -1149,38 +1151,33 @@ export function TasklistPanel({
                     <SearchHistoryMenu {...tasklistSearchHistory.menuProps} />
                   )}
                 </label>
-                <select value={filters.status ?? ""} data-testid="tl-status-filter"
-                  onChange={(e) => updateFilter({ status: e.target.value })}>
-                  <option value="">{t("tasklist.list.allStatuses")}</option>
-                  {TASKLIST_STATUS_KEYS.map((key) => (
-                    <option key={key} value={key}>{t(`tasklist.status.${key}`)}</option>
-                  ))}
-                </select>
-                <select value={filters.priority ?? ""} data-testid="tl-priority-filter"
-                  onChange={(e) => updateFilter({ priority: e.target.value })}>
-                  <option value="">{t("tasklist.list.allPriorities")}</option>
-                  {priorityOptions.map((key) => (
-                    <option key={key} value={key}>{key}</option>
-                  ))}
-                </select>
-                <select value={filters.domain ?? ""} data-testid="tl-domain-filter"
-                  onChange={(e) => updateFilter({ domain: e.target.value })}>
-                  <option value="">{t("tasklist.list.allDomains")}</option>
-                  {domainOptions.map((key) => (
-                    <option key={key} value={key}>{key}</option>
-                  ))}
-                </select>
-                {/* tl2420：目标版本筛选（0=全部 / -1=未排期 / 包号精确）。 */}
-                <select value={filters.targetPack ?? 0} data-testid="tl-target-filter"
-                  onChange={(e) => updateFilter({ targetPack: parseInt(e.target.value, 10) || 0 })}>
-                  <option value={0}>{t("tasklist.list.allTargets")}</option>
-                  <option value={-1}>{t("tasklist.list.targetNone")}</option>
-                  {versions.map((v) => (
-                    <option key={v.pack} value={v.pack}>
-                      {t("tasklist.cell.targetPack", { pack: v.pack })}{v.status === "released" ? ` · ${t("tasklist.cell.released")}` : ""}
-                    </option>
-                  ))}
-                </select>
+                {/* tl2654：筛选行四控件由原生 select 换 SettingsSelect（AnchoredPopover
+                    门控弹层，选项装配见 lib/tasklistFilterOptions）。原生弹层方向由
+                    Chromium 按可视空间判定（面板在滚动约束内被判向上→越窗口上沿裁切
+                    +强加滚动条）；placement="bottom" 固定向下+视口内钳制，320px 菜单
+                    容纳状态 9 项免滚动。tl-scope 不在本件范围，保持原生 select。 */}
+                <SettingsSelect className="tlpanel__filter-select" data-testid="tl-status-filter"
+                  aria-label={t("tasklist.list.col.status")} placement="bottom"
+                  value={filters.status ?? ""} onValueChange={(value) => updateFilter({ status: value })}
+                  options={tasklistStatusFilterOptions(t)}
+                />
+                <SettingsSelect className="tlpanel__filter-select" data-testid="tl-priority-filter"
+                  aria-label={t("tasklist.list.col.priority")} placement="bottom"
+                  value={filters.priority ?? ""} onValueChange={(value) => updateFilter({ priority: value })}
+                  options={tasklistKeyedFilterOptions(priorityOptions, t("tasklist.list.allPriorities"))}
+                />
+                <SettingsSelect className="tlpanel__filter-select" data-testid="tl-domain-filter"
+                  aria-label={t("tasklist.list.col.domain")} placement="bottom"
+                  value={filters.domain ?? ""} onValueChange={(value) => updateFilter({ domain: value })}
+                  options={tasklistKeyedFilterOptions(domainOptions, t("tasklist.list.allDomains"))}
+                />
+                {/* tl2420：目标版本筛选（0=全部 / -1=未排期 / 包号精确）。tl2654 同批换
+                    自定义下拉（选项多时菜单滚动但仍在下方展开不裁切）。 */}
+                <SettingsSelect className="tlpanel__filter-select" data-testid="tl-target-filter"
+                  aria-label={t("tasklist.list.col.target")} placement="bottom"
+                  value={filters.targetPack ?? 0} onValueChange={(value) => updateFilter({ targetPack: parseInt(value, 10) || 0 })}
+                  options={tasklistTargetFilterOptions(versions, t)}
+                />
                 <input type="date" value={filters.createdFrom ?? ""} data-testid="tl-from"
                   title={t("tasklist.list.dateFrom")}
                   onChange={(e) => updateFilter({ createdFrom: e.target.value })} />

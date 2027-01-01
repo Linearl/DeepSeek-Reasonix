@@ -199,7 +199,7 @@ func TestWriterTailClassifyDoesNotRereadTranscriptBody(t *testing.T) {
 	}
 
 	digest := snapshotDigest(t, s)
-	decision, err := s.classifySnapshotWrite(path, s.Snapshot(), digest, 0, false)
+	decision, err := s.classifySnapshotWrite(path, s.Snapshot(), digest, 0, false, sessionSaveSnapshot)
 	if err != nil {
 		t.Fatalf("classifySnapshotWrite: %v", err)
 	}

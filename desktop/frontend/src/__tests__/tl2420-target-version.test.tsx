@@ -154,19 +154,26 @@ async function main() {
       const s6 = saves[saves.length - 1];
       ok("R6 未排期清空落库（targetPack=0）", s6?.num === 601 && s6?.targetPack === 0, JSON.stringify(s6));
 
-      // R7 筛选下拉
-      const filter = document.querySelector("[data-testid='tl-target-filter']") as HTMLSelectElement;
+      // R7 筛选下拉（tl2654：tl-target-filter 换 SettingsSelect 自定义下拉——
+      // 触发器 button + 门控 listbox，选项经点击设置；原生 select 的
+      // value 赋值 + change 事件通道随本件退役，同改交互驱动。）
+      const filter = document.querySelector("[data-testid='tl-target-filter']") as HTMLButtonElement;
       ok("R7a 筛选下拉存在", Boolean(filter));
-      await act(async () => {
-        filter.value = "-1";
-        filter.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-      });
+      const pickTargetFilter = async (value: string) => {
+        await act(async () => {
+          filter.click();
+          await new Promise((r) => setTimeout(r, 0));
+          const option = [...document.querySelectorAll<HTMLElement>(".settings-select-menu__option")]
+            .find((o) => o.dataset.value === value);
+          if (!option) throw new Error(`missing target filter option ${value}`);
+          option.click();
+          await new Promise((r) => setTimeout(r, 0));
+        });
+      };
+      await pickTargetFilter("-1");
       ok("R7b 未排期筛选 → queryFilters.targetPack=-1", queries[queries.length - 1]?.targetPack === -1,
          JSON.stringify(queries[queries.length - 1]));
-      await act(async () => {
-        filter.value = "168";
-        filter.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-      });
+      await pickTargetFilter("168");
       ok("R7c 包168 筛选 → targetPack=168", queries[queries.length - 1]?.targetPack === 168,
          JSON.stringify(queries[queries.length - 1]));
 

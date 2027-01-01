@@ -281,7 +281,17 @@ func TestTL2616ShadowRoundTrip(t *testing.T) {
 			sidecar := saveTL2107Sidecar(t, p.path, p.seed.msgs, len(p.seed.msgs), "")
 			p.s.Add(tl2616Tail())
 			next := p.s.Snapshot()
-			if got := p.observe(sessionSaveRewrite, next); got != "candidate" {
+			if kind == sessionEventTypeReplace {
+				// tl2616 复用落地后，纯追加内容的 rewrite 保存不再产出 replace
+				// 记录。replace 臂改成真改写（改旧消息编号），继续衡量「旧消息
+				// 确实变了必须整份重带」的对照成本。
+				next[1].ID = "renumbered"
+				p.s.Rewrite(next, "renumber")
+				next = p.s.Snapshot()
+				if got := p.observe(sessionSaveRewrite, next); got != "prefix" {
+					t.Fatalf("decision=%s", got)
+				}
+			} else if got := p.observe(sessionSaveRewrite, next); got != "candidate" {
 				t.Fatalf("decision=%s", got)
 			}
 			growth[i] = p.save(t, kind == sessionEventTypeAppend)
@@ -571,6 +581,13 @@ func BenchmarkTL2616StrictPrefix(b *testing.B) {
 	if decision != "candidate" {
 		b.Fatalf("shadow decision = %s", decision)
 	}
+	// 复用落地后，同一份纯追加内容的 rewrite 保存自己就会落 append 记录；
+	// replace 对照臂改为真改写（旧消息换文）。显式拷贝外层切片——Snapshot
+	// 与 next 共享底层数组，原地改会连带污染 control 臂的期望快照。
+	edited := append([]provider.Message(nil), next...)
+	edited[1].Content = "edited"
+	original.s.Rewrite(edited, "bench-edit")
+	wantReplace := original.s.Snapshot()
 	start = time.Now()
 	replaceBytes := original.save(b, false)
 	replaceTime := time.Since(start)
@@ -581,9 +598,13 @@ func BenchmarkTL2616StrictPrefix(b *testing.B) {
 		b.Fatalf("append=%d replace=%d", appendBytes, replaceBytes)
 	}
 	for _, p := range []*tl2616Trial{original, control} {
+		expected := next
+		if p == original {
+			expected = wantReplace
+		}
 		replay, err := replaySessionEventLog(store.SessionEventLog(p.path))
 		if err != nil || replay.damaged || replay.records != 2 || replay.lastRevision != p.base.revision+1 ||
-			!reflect.DeepEqual(replay.msgs, next) {
+			!reflect.DeepEqual(replay.msgs, expected) {
 			b.Fatalf("large WAL readback: records=%d damaged=%v err=%v", replay.records, replay.damaged, err)
 		}
 	}
