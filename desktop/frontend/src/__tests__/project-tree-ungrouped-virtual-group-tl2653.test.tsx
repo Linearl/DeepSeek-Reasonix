@@ -73,7 +73,10 @@ eq(zhTW["projectTree.ungroupedGroup"], "未分組", "zh-TW locale carries the un
     "the virtual-group component never touches the roster mutation paths (P3 源级钉)");
   ok(orgSource.includes("<ProjectTreeUngroupedSection") && !orgSource.includes("groupedIDs"),
     "ProjectTreeGroupRows renders the ungrouped section (the inline filter moved out)");
-  ok(cssSource.includes(".project-tree__group-main,\n.project-tree__ungrouped-main"),
+  // 形态适配（20270101 汇入合一）：ungrouped-main 在前、group-main 保持块尾
+  // （tl2020/tl1199 按 `.project-tree__group-main {` 字面定位规则体），两选择器
+  // 共用同一声明块的语义不变。
+  ok(cssSource.includes(".project-tree__ungrouped-main,\n.project-tree__group-main {"),
     "the ungrouped header reuses the session-group header visual baseline");
   ok(cssSource.includes(".project-tree__ungrouped-main + .project-tree__group"),
     "the ungrouped header keeps the 2px session-domain breathing room");
