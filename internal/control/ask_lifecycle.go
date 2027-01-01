@@ -12,28 +12,43 @@ import (
 )
 
 // One Ask invocation can visit a delegate, then a local panel. Only the
-// panel gets a pending identity. Both attempts share one decision record.
+// panel gets a pending identity. Both attempts share one decision record and
+// one askMachine — the lifecycle state source (issue #150 / tl995).
 type askLifecycle struct {
-	c               *Controller
-	questions       []event.AskQuestion
-	id, turnID      string
-	reply           <-chan []event.AskAnswer
-	initiated       bool
-	mailID, decider string
+	c          *Controller
+	questions  []event.AskQuestion
+	id, turnID string
+	reply      <-chan []event.AskAnswer
+	machine    askMachine
+}
+
+func newAskLifecycle(c *Controller, questions []event.AskQuestion) askLifecycle {
+	return askLifecycle{c: c, questions: questions, machine: newAskMachine()}
+}
+
+// apply is the ONLY lifecycle transition entry (issue #150 单一事实源).
+func (a *askLifecycle) apply(kind askEventKind, decider, outcome string) (AskState, bool) {
+	return a.machine.apply(kind, decider, outcome)
 }
 
 func (a *askLifecycle) surface() {
-	if !a.initiated {
-		a.initiated = true
-		a.mailID = a.c.recordAskApprovalInitiated(a.c.SessionPath(), a.questions)
+	if a.machine.mail.initiated {
+		return
 	}
+	a.machine.noteMail(a.c.recordAskApprovalInitiated(a.c.SessionPath(), a.questions))
 }
 
 func (a *askLifecycle) finish() {
-	if a.decider == AskDeciderHuman {
+	// Totality catch-all: an ask that returned without a terminal verdict (a
+	// cancelled pre-registration hop) ends cancelled — the fail-safe the old
+	// default decider encoded.
+	if !isTerminalAskState(a.machine.state()) {
+		a.apply(askEvCancel, AskDeciderCancelled, "")
+	}
+	if a.machine.decider() == AskDeciderHuman {
 		a.surface()
 	}
-	a.c.recordAskApprovalDecided(a.mailID, a.decider)
+	a.c.recordAskApprovalDecided(a.machine.mail.id, a.machine.decider())
 }
 
 func (a *askLifecycle) forward(ctx context.Context, delegate agent.Asker, route AskRoute) ([]event.AskAnswer, error) {
@@ -55,7 +70,7 @@ func (a *askLifecycle) forward(ctx context.Context, delegate agent.Asker, route 
 		log.Printf("[cascade-approval] delegate failed (tl2602 D2 wait=%s elapsed=%s parentCtxErr=%v)", route.Deadline.Round(time.Millisecond), time.Since(start).Round(time.Millisecond), ctx.Err())
 		return nil, err
 	}
-	a.decider = AskDeciderCascadePrefix + route.Source
+	a.apply(askEvAnswer, AskDeciderCascadePrefix+route.Source, "answered")
 	return answers, nil
 }
 
@@ -114,15 +129,24 @@ func boundedAsk(ctx context.Context, delegate agent.Asker, questions []event.Ask
 }
 
 func (a *askLifecycle) answered(answers []event.AskAnswer) ([]event.AskAnswer, error) {
-	a.decider = AskDeciderHuman
 	// An immediate reply can arrive inside EmitChecked, before the card
 	// exists. The waiter is the only place guaranteed to run after enqueue.
 	outcome := "answered"
 	if !askAnswersHaveSelection(answers) {
 		outcome = "dismissed"
 	}
+	a.apply(askEvAnswer, AskDeciderHuman, outcome)
 	a.c.settlePendingCard(a.id, pendingcards.StateResolved, outcome)
 	return answers, nil
+}
+
+// cancelTrace is THE cancel observability funnel (issue #150 统一取消语义):
+// one decision-ledger + receipt + notice triple (GC/transcript faces) plus
+// card teardown (RX face), whatever state the cancellation came from. The
+// PromptClosed signal is already emitted by the cancelOwnedPrompt choke point.
+func (a *askLifecycle) cancelTrace(cause error) {
+	a.c.recordUnansweredAsk(a.id, a.turnID, a.questions, cause)
+	a.c.expirePendingCardErr(a.id, cause)
 }
 
 // The ordinary approval timeout starts only after the panel is emitted. Share
@@ -157,7 +181,10 @@ func (p pendingAsk) expired() bool {
 
 // A persisted answer owns the result even when a timer or cancellation
 // also woke the select. Check the buffered reply under the resolver lock
-// before either publishing a queued panel or retiring a visible one.
+// before either publishing a queued panel or retiring a visible one. The
+// cancellation family picks its event by the claim signals: a live owner with
+// a dead wait context is a plain cancel, a missing owner is the surface
+// invalidate of a dead binding (reroute semantics, issue #150).
 func (a *askLifecycle) claimPanel(ctx context.Context, expiry string) ([]event.AskAnswer, error, bool) {
 	c := a.c
 	c.promptResolveMu.Lock()
@@ -169,22 +196,20 @@ func (a *askLifecycle) claimPanel(ctx context.Context, expiry string) ([]event.A
 	default:
 	}
 	err := ctx.Err()
-	if _, ok := c.promptOwner.Identity(a.id); !ok && err == nil {
+	_, owner := c.promptOwner.Identity(a.id)
+	if !owner && err == nil {
 		err = context.Canceled
 	}
-	if err == nil && expiry != "" && expiry != AskDeciderCancelled {
-		a.decider = expiry
-		// A policy decision is reconcilable, but has no adopted human selections.
-		var outcome string
-		switch expiry {
-		case AskDeciderAutopilotAutoDecide:
-			outcome = "auto_answered"
-		case AskDeciderAutopilotTimeoutRefusal:
-			outcome = "timeout_refused"
-		case AskDeciderAutopilotTimeoutStop:
-			outcome = "timeout_stopped"
+	switch {
+	case err == nil && expiry != "" && expiry != AskDeciderCancelled:
+		a.apply(askEvPolicyTimeout, expiry, "")
+		c.recordPromptFinalDecision(a.id, a.turnID, PromptAsk, askOutcomeForDecider(expiry), false, nil)
+	case err != nil || expiry == AskDeciderCancelled:
+		kind := askEvCancel
+		if !owner {
+			kind = askEvRerouteInvalidate
 		}
-		c.recordPromptFinalDecision(a.id, a.turnID, PromptAsk, outcome, false, nil)
+		a.apply(kind, AskDeciderCancelled, "")
 	}
 	if expiry != "" || err != nil {
 		c.cancelOwnedPromptLocked(a.id)
@@ -194,9 +219,8 @@ func (a *askLifecycle) claimPanel(ctx context.Context, expiry string) ([]event.A
 
 func (a *askLifecycle) endWait(ctx context.Context, decider string) ([]event.AskAnswer, error, bool) {
 	answers, err, done := a.claimPanel(ctx, decider)
-	if err != nil {
-		a.c.recordUnansweredAsk(a.id, a.turnID, a.questions, err)
-		a.c.expirePendingCardErr(a.id, err)
+	if a.machine.state() == AskStateCancelled {
+		a.cancelTrace(err)
 	} else if !done {
 		a.c.expirePendingCard(a.id)
 	}
