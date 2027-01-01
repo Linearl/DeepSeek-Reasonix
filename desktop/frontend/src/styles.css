@@ -8737,13 +8737,34 @@ body > .mermaid-diagram--fullscreen {
 .tool__viewed-images { display: grid; gap: 6px; margin: 8px 0; }
 .tool__viewed-images-title { color: var(--fg-dim); font-size: var(--text-sm); }
 .tool__viewed-image-loading { min-height: 88px; width: min(420px, 100%); border: 1px dashed var(--border-soft); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--bg-soft) 65%, transparent); }
-.tool__viewed-image-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr)); gap: 8px; width: 100%; max-width: 560px; }
-.tool__viewed-image-more { min-width: 0; min-height: 112px; border: 1px solid var(--border-soft); border-radius: var(--radius-sm); background: var(--bg-soft); color: var(--fg-dim); cursor: pointer; }
+.tool__viewed-image-grid {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+}
+.tool__viewed-image-button:focus-visible, .tool__viewed-image-more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.tool__viewed-image { flex: 0 0 96px; min-width: 0; }
+.tool__viewed-image-more { min-width: 48px; min-height: 96px; border: 1px solid var(--border-soft); border-radius: var(--radius-sm); background: var(--bg-soft); color: var(--fg-dim); cursor: pointer; }
 .tool__viewed-image-details { margin-top: 4px; color: var(--fg-dim); font-size: var(--text-sm); }
 .tool__viewed-image-details > summary { cursor: pointer; }
-.tool__viewed-image-button { display: block; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
-.tool__viewed-image img { display: block; width: 100%; height: 112px; object-fit: contain; border: 1px solid var(--border-soft); border-radius: var(--radius-sm); }
-.tool__viewed-image-failed { display: flex; align-items: center; gap: 8px; width: 100%; height: 112px; padding: 8px; box-sizing: border-box; border: 1px dashed var(--border-soft); border-radius: var(--radius-sm); color: var(--fg-dim); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.tool__viewed-image-button { display: block; width: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
+.tool__viewed-image img { display: block; width: 100%; height: 96px; object-fit: contain; border: 1px solid var(--border-soft); border-radius: var(--radius-sm); }
+.tool__viewed-image-failed { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; width: 100%; min-height: 96px; padding: 8px; box-sizing: border-box; border: 1px dashed var(--border-soft); border-radius: var(--radius-sm); color: var(--fg-dim); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.tool__viewed-image-failed span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tool__generated-images .tool__viewed-image-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 560px;
+}
+.tool__generated-images .tool__viewed-image img {
+  height: auto;
+  max-height: min(60vh, 560px);
+  border-radius: var(--radius);
+}
 /* tl2528: generate_speech tool-card player — native audio + inline download. */
 .tool__viewed-audio { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 560px; }
 .tool__viewed-audio audio { flex: 1; min-width: 0; height: 36px; }
@@ -9933,10 +9954,10 @@ body > .mermaid-diagram--fullscreen {
 .composer-run-strip {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: 2px 8px;
   min-height: 24px;
-  /* tl1522：4px 14px→2px 12px——垂直贴紧（高度 28→26，预留常量 30 仍有余量）、
-     左右对齐 meta 行 12px 沟（zcode 壳层 p-3=12px 基准）。 */
   padding: 2px 12px 0;
   color: var(--fg);
   font-family: var(--sans);
@@ -9952,21 +9973,16 @@ body > .mermaid-diagram--fullscreen {
 }
 .composer-run-strip__text {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+  max-height: min(8em, 20vh);
+  overflow-y: auto;
   font-variant-numeric: tabular-nums;
 }
-.composer-run-strip__metrics {
-  color: var(--fg-dim);
-}
-/* 任务 1082：本轮工具/文件/检索汇总——与 metrics 同维度的次级读数，
-   自带 8px 左距（不依赖 flex gap 语义），不挤压状态文本的省略号行为。 */
+.composer-run-strip__metrics,
 .composer-run-strip__tally {
-  flex: 0 0 auto;
-  margin-left: 8px;
   color: var(--fg-dim);
-  white-space: nowrap;
 }
 /* tl2585: keep the warning hue, with more body ink for small text on light
    surfaces. Only a pending decision pauses the activity dot. */
@@ -11896,7 +11912,8 @@ body > .mermaid-diagram--fullscreen {
   font-size: var(--font-status);
   font-variant-numeric: tabular-nums;
   line-height: 1.35;
-  color: var(--fg-faint);
+  color: var(--fg);
+  min-width: 0;
   /* One line, always: without this a narrow window squeezes the flex items and
      CJK text breaks one character per line. The metric chips keep their width
      (flex-shrink: 0) and only the model label ellipsizes to absorb the squeeze.
@@ -11908,6 +11925,19 @@ body > .mermaid-diagram--fullscreen {
 }
 .statusbar::-webkit-scrollbar {
   display: none;
+}
+.statusbar:focus-visible,
+.statusbar__mcp:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.statusbar__warning,
+.statusbar__item[data-warning] {
+  display: inline-flex;
+  position: sticky;
+  inset-inline: 0;
+  z-index: var(--z-inline-sticky);
+  background: var(--panel);
 }
 .statusbar > * {
   flex-shrink: 0;
@@ -11974,7 +12004,7 @@ body > .mermaid-diagram--fullscreen {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--fg-faint);
+  color: var(--fg);
 }
 .statusbar__extension--warn {
   color: var(--warn);
@@ -11997,10 +12027,9 @@ body > .mermaid-diagram--fullscreen {
   min-width: 0;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-  color: var(--fg-faint);
+  color: var(--fg);
 }
 .statusbar__mcp b {
-  color: var(--fg-dim);
   font-weight: 600;
 }
 button.statusbar__mcp {
@@ -12645,11 +12674,11 @@ button.statusbar__mcp:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 .stat b {
-  color: var(--fg-dim);
+  color: var(--fg);
   font-weight: 600;
 }
 .stat__label {
-  color: var(--fg-faint);
+  color: var(--fg);
 }
 .stat__label--text {
   flex: 0 0 auto;
@@ -12694,15 +12723,6 @@ button.statusbar__mcp:focus-visible {
   white-space: nowrap;
   min-width: 0;
 }
-.statusbar__workspace b {
-  color: var(--fg-dim);
-}
-.statusbar__branch b {
-  color: var(--accent-strong);
-}
-.statusbar__cache b {
-  color: var(--accent-strong);
-}
 .statusbar .statusbar__cache b.stat__value--empty {
   color: var(--fg-faint);
 }
@@ -12717,10 +12737,6 @@ button.statusbar__mcp:focus-visible {
 .statusbar .statusbar__rate-value--critical {
   color: var(--danger);
   font-weight: 700;
-}
-.statusbar__cost b,
-.statusbar__balance b {
-  color: var(--ok);
 }
 /* 任务287：statusBar plan 用量项——随窗口临期/耗尽变色（临期→warn、耗尽→danger） */
 .statusbar__metric--plan,
@@ -15535,6 +15551,42 @@ button.statusbar__mcp:focus-visible {
   gap: 5px;
   max-width: none;
   pointer-events: auto;
+}
+/* tl2563：可固定的按需详情卡（Tooltip 的 dismissible 模式）。默认 .tooltip 是
+   pointer-events:none 的悬停提示，鼠标进不去；详情卡要能被移入（「移到提示上
+   不消失」），长说明也给更宽的阅读宽度。只挂在显式传 dismissible 的挂点上。 */
+.tooltip--dismissible {
+  pointer-events: auto;
+  max-width: min(420px, calc(100vw - 16px));
+  line-height: 1.5;
+}
+/* tl2563：标题旁的「查看说明」信息按钮（SettingsInfoButton）。有名称、可聚焦，
+   只占一个图标位，不碰右侧开关热区。 */
+.settings-info-button {
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--fg-dim);
+  cursor: pointer;
+}
+.settings-info-button:hover,
+.settings-info-button:focus-visible {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+.settings-info-button:focus-visible {
+  outline: 2px solid var(--link, #4a9eff);
+  outline-offset: 1px;
+}
+/* 字符图标（不用 svg，理由见 SettingsInfoButton 注释）。 */
+.settings-info-button__glyph {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  font-style: italic;
+  line-height: 1;
 }
 .tooltip__text {
   white-space: pre-wrap;
@@ -34181,6 +34233,7 @@ button.statusbar__mcp:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  font-variant-numeric: tabular-nums;
 }
 
 .context-panel__usage,
@@ -34193,6 +34246,19 @@ button.statusbar__mcp:focus-visible {
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-md);
   background: var(--bg);
+}
+
+.context-panel__mcp-diagnostics {
+  padding-inline: 10px;
+  border-top: 1px solid var(--border-soft);
+  color: var(--fg);
+  font-size: var(--text-sm);
+}
+
+.context-panel__mcp-diagnostics > summary {
+  padding-block: 7px;
+  min-height: var(--button-small-height);
+  cursor: pointer;
 }
 
 .context-panel__mcp-empty {
@@ -34249,9 +34315,6 @@ button.statusbar__mcp:focus-visible {
   line-height: 1.2;
 }
 
-/* tl1500: 会话指标卡折叠头——与 view-switch 同族的轻量点击件（token 全走
-   主题变量，七主题兼容）；只控制卡片本体显隐，默认展开，持久化见
-   lib/sessionMetricsFold.ts。 */
 .context-panel__fold {
   appearance: none;
   flex: 0 0 auto;
@@ -34259,13 +34322,13 @@ button.statusbar__mcp:focus-visible {
   align-items: center;
   justify-content: center;
   align-self: center;
-  width: 22px;
-  height: 22px;
+  width: var(--button-small-height);
+  height: var(--button-small-height);
   padding: 0;
-  border: 1px solid var(--border-soft);
+  border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--fg-dim);
+  color: var(--fg);
   cursor: pointer;
 }
 
@@ -34274,13 +34337,17 @@ button.statusbar__mcp:focus-visible {
   background: color-mix(in srgb, var(--fg) 5%, transparent);
 }
 
+.context-panel__overview summary:focus-visible,
+.context-panel__view-tab:focus-visible,
+.context-panel__mini-stat--interactive:focus-visible,
 .context-panel__fold:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
-  outline-offset: 2px;
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .context-panel__view-switch {
   flex: 0 0 auto;
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -34294,8 +34361,7 @@ button.statusbar__mcp:focus-visible {
 .context-panel__view-tab {
   appearance: none;
   min-width: 0;
-  max-width: 9ch;
-  overflow: hidden;
+  min-height: var(--button-small-height);
   padding: 3px 7px;
   border: 0;
   border-radius: var(--radius-sm);
@@ -34303,11 +34369,11 @@ button.statusbar__mcp:focus-visible {
   color: var(--fg-dim);
   cursor: pointer;
   font: inherit;
-  font-size: var(--text-xs);
-  font-weight: 560;
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
   line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .context-panel__view-tab:hover {
@@ -34372,27 +34438,6 @@ button.statusbar__mcp:focus-visible {
   min-width: 0;
   display: grid;
   gap: 8px;
-  padding: 10px;
-  border: 1px solid color-mix(in srgb, var(--accent) 12%, var(--border-soft));
-  border-radius: var(--radius-md);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--accent) 5%, var(--chat-bg)) 0%, color-mix(in srgb, var(--chat-bg) 86%, var(--stage, #000)) 100%);
-}
-
-.context-panel__capacity-card--good {
-  border-color: color-mix(in srgb, var(--ok) 20%, var(--border-soft));
-}
-
-.context-panel__capacity-card--notice {
-  border-color: color-mix(in srgb, var(--warn) 26%, var(--border-soft));
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--warn) 6%, var(--bg)) 0%, var(--bg) 100%);
-}
-
-.context-panel__capacity-card--warn {
-  border-color: color-mix(in srgb, var(--err) 28%, var(--border-soft));
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--err) 6%, var(--bg)) 0%, var(--bg) 100%);
 }
 
 /* 任务665: the row may wrap in a narrow card — badges keep their full text
@@ -34476,10 +34521,10 @@ button.statusbar__mcp:focus-visible {
   min-height: 22px;
   max-width: 100%;
   padding: 3px 8px;
-  border: 1px solid color-mix(in srgb, var(--ok) 20%, transparent);
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--ok) 10%, transparent);
-  color: var(--ok);
+  background: var(--bg-soft);
+  color: var(--fg);
   font-size: var(--text-sm);
   font-weight: 650;
   line-height: 1;
@@ -34550,7 +34595,8 @@ button.statusbar__mcp:focus-visible {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   padding-top: 2px;
   color: var(--fg-dim);
   font-size: var(--text-sm);
@@ -34561,16 +34607,15 @@ button.statusbar__mcp:focus-visible {
 .context-panel__capacity-remaining span,
 .context-panel__capacity-remaining strong {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .context-panel__capacity-remaining {
   display: inline-flex;
   align-items: baseline;
   justify-content: flex-end;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 4px 6px;
   min-width: 0;
   line-height: 1.2;
 }
@@ -34848,6 +34893,20 @@ button.statusbar__mcp:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+.context-panel__cost-row .context-panel__mini-stat {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border-top: 0;
+  min-height: var(--button-small-height);
+  padding-block: 0;
+}
+
+.context-panel__cost-row .context-panel__mini-stat-head {
+  width: auto;
+}
+
 /* tl2344: rows 已是纵向 flex，通栏由文档流自然承担（旧 grid-column 退役）。 */
 .context-panel__mini-stat--wide {
   flex-direction: column;
@@ -34893,7 +34952,7 @@ button.statusbar__mcp:focus-visible {
 .context-panel__mini-stat--interactive {
   border-radius: 8px;
   transition: background-color 120ms ease;
-  cursor: context-menu;
+  cursor: pointer;
 }
 
 .context-panel__mini-stat--interactive:hover {
@@ -35183,10 +35242,6 @@ button.statusbar__mcp:focus-visible {
   min-width: 0;
   display: grid;
   gap: 7px;
-  padding: 8px 9px;
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-md);
-  background: var(--bg);
 }
 
 .context-panel__source-overview-head {
@@ -35194,14 +35249,13 @@ button.statusbar__mcp:focus-visible {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
 }
 
 .context-panel__source-overview-head strong {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   color: var(--fg);
   font-size: var(--text-sm);
   font-weight: 700;
@@ -35237,22 +35291,15 @@ button.statusbar__mcp:focus-visible {
   display: flex;
   align-items: center;
   gap: 5px;
-  overflow: hidden;
   color: var(--fg-dim);
   font-size: var(--text-xs);
   line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .context-panel__source-row {
   min-width: 0;
-  display: grid;
-  gap: 7px;
-  padding: 8px 9px;
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--bg) 88%, var(--bg-soft));
+  border-top: 1px solid var(--border-soft);
   color: var(--fg-dim);
   font-size: var(--text-sm);
   line-height: 1.25;
@@ -35260,14 +35307,27 @@ button.statusbar__mcp:focus-visible {
 
 .context-panel__source-head {
   min-width: 0;
+  min-height: var(--button-small-height);
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
 .context-panel__source-head span,
-.context-panel__source-head em,
+.context-panel__source-head em {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.context-panel__source-head svg {
+  flex: none;
+}
+
+.context-panel__source-details[open] > .context-panel__source-head svg {
+  transform: rotate(180deg);
+}
+
 .context-panel__source-metric > span {
   min-width: 0;
   overflow: hidden;
@@ -35292,7 +35352,8 @@ button.statusbar__mcp:focus-visible {
 }
 
 .context-panel__source-head em {
-  color: var(--fg-faint);
+  margin-inline-start: auto;
+  color: var(--fg-dim);
   font-style: normal;
 }
 
@@ -35428,11 +35489,10 @@ button.statusbar__mcp:focus-visible {
 }
 
 .context-panel__source-details summary {
-  width: max-content;
-  max-width: 100%;
+  width: 100%;
   cursor: pointer;
-  color: var(--fg-faint);
-  font-size: var(--text-xs);
+  color: var(--fg);
+  font-size: var(--text-sm);
   line-height: 1.2;
 }
 
@@ -35483,10 +35543,6 @@ button.statusbar__mcp:focus-visible {
   min-width: 0;
   display: grid;
   gap: 7px;
-  padding: 8px 9px;
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-md);
-  background: var(--bg);
 }
 
 .context-panel__type-overview-head {
@@ -35494,15 +35550,14 @@ button.statusbar__mcp:focus-visible {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
 }
 
 .context-panel__type-overview-head strong,
 .context-panel__type-overview-head span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .context-panel__type-overview-head strong {
@@ -35550,12 +35605,10 @@ button.statusbar__mcp:focus-visible {
   display: flex;
   align-items: center;
   gap: 5px;
-  overflow: hidden;
   color: var(--fg-dim);
   font-size: var(--text-xs);
   line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .context-panel__type-dot {
@@ -36238,11 +36291,6 @@ button.statusbar__mcp:focus-visible {
   gap: 10px;
 }
 
-.statusbar__balance,
-.statusbar__cost {
-  color: var(--ok);
-}
-
 .workbench-dock {
   background: var(--chat-bg);
   border-left: 1px solid var(--border-soft);
@@ -36434,25 +36482,6 @@ button.statusbar__mcp:focus-visible {
 }
 
 @media (max-width: 820px) {
-  .statusbar__group--account,
-  .statusbar__item[data-statusbar-item="cache_avg"],
-  .statusbar__item[data-statusbar-item="compact"],
-  .statusbar__item[data-statusbar-item="turn_cost"],
-  .statusbar__item[data-statusbar-item="cost"],
-  .statusbar__item[data-statusbar-item="balance"] {
-    display: none;
-  }
-
-  .statusbar__workspace,
-  .statusbar__branch {
-    max-width: none;
-  }
-
-  .statusbar__workspace b,
-  .statusbar__branch b {
-    display: none;
-  }
-
   :root[data-theme-style] .sidebar {
     position: absolute;
     top: 0;
@@ -36478,13 +36507,6 @@ button.statusbar__mcp:focus-visible {
   }
 }
 
-@media (max-width: 520px) {
-  .statusbar__item[data-statusbar-item="workspace"],
-  .statusbar__item[data-statusbar-item="git_branch"] {
-    display: none;
-  }
-}
-
 @media (max-width: 1180px) {
   .statusbar__group {
     gap: 10px;
@@ -36493,28 +36515,6 @@ button.statusbar__mcp:focus-visible {
   .statusbar__group + .statusbar__group {
     margin-left: 14px;
     padding-left: 14px;
-  }
-}
-
-@media (max-width: 1040px) {
-  .statusbar__item[data-statusbar-item="cache_avg"] {
-    display: none;
-  }
-}
-
-@media (max-width: 940px) {
-  .statusbar__item[data-statusbar-item="compact"] {
-    display: none;
-  }
-}
-
-@media (max-width: 760px) {
-  .statusbar__group--context,
-  .statusbar__item[data-statusbar-item="session_tokens"],
-  .statusbar__item[data-statusbar-item="turn_tokens"],
-  .statusbar__item[data-statusbar-item="session_turns"],
-  .statusbar__item[data-statusbar-item="context"] {
-    display: none;
   }
 }
 
@@ -37406,7 +37406,7 @@ button.statusbar__mcp:focus-visible {
   border-top: 1px solid var(--border);
   background: var(--panel);
   box-sizing: border-box;
-  color: var(--fg-faint);
+  color: var(--fg);
   font-size: var(--font-status);
   justify-content: flex-start;
 }
@@ -37422,15 +37422,6 @@ button.statusbar__mcp:focus-visible {
 
 :root[data-theme-style] .statusbar .stat {
   gap: 5px;
-}
-
-:root[data-theme-style] .statusbar__cache b {
-  color: var(--accent);
-}
-
-:root[data-theme-style] .statusbar__cost b,
-:root[data-theme-style] .statusbar__balance b {
-  color: var(--ok);
 }
 
 :root[data-theme-style] .statusbar .stat b.stat__value--empty {
@@ -43797,6 +43788,28 @@ button.statusbar__mcp:focus-visible {
   max-width: 48%;
 }
 .composer-toolbar-send { order: 5; display: flex; gap: 6px; flex-shrink: 0; margin-left: auto; }
+.composer-submit-status {
+  margin-bottom: 4px;
+  color: var(--text-2);
+  font-size: var(--font-status);
+  overflow-wrap: anywhere;
+}
+.composer-toolbar-send .composer-submit-trigger {
+  flex: 0 0 auto;
+}
+.composer-toolbar-send .composer-submit-trigger .composer__btn--send {
+  width: auto;
+  height: auto;
+  min-height: var(--button-small-height);
+  padding: 4px 8px;
+  gap: 4px;
+  font-size: var(--font-control-small);
+  font-weight: var(--font-weight-strong);
+  white-space: nowrap;
+}
+.composer-toolbar-send .composer-submit-trigger .composer__btn--send:focus-visible {
+  box-shadow: var(--focus-ring);
+}
 /* Task 261: clock-icon prompt history picker (experimental). 任务529：面板经
    AnchoredPopover portal 到 body（.composer-meta overflow:hidden 会裁剪
    absolute 定位面板），surface 规格类挂在 portal 容器上，本处只留按钮容器。 */
@@ -43903,9 +43916,10 @@ button.statusbar__mcp:focus-visible {
 @container (max-width: 520px) {
   :root[data-theme-style] .composer-meta.composer-meta--unified .composer-meta__params,
   .composer-meta.composer-meta--unified .composer-meta__params {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 4px;
   }
+  .composer-submit-trigger .composer__btn--send > svg { display: none; }
   .composer-meta--unified .composer-meta__control--model { gap: 4px; }
   .composer-meta--unified .composer-choice > span,
   .composer-meta--unified .composer-task-mode-trigger__value,
@@ -49361,37 +49375,32 @@ button.statusbar__mcp:focus-visible {
   }
 }
 
-/* 修② 状态行截断版（tl1508b 语义更新）：「⋯ N」开合改持久化用户偏好；
-   展开层不再独占第二行——flex-basis 100% 改 0 1 auto，detail 成为可同排 flex
-   项：宽态（实测 strip offsetHeight ≤ 40px，Composer 侧 measureRunStripInline）
-   读数与主行同排一行；真窄时 detail 作为整块 flex 项折到第二行（flex-wrap 在
-   换行判定阶段以 max-content 假想宽参与，不会被主行挤扁）。展开且折行时
-   --composer-run-strip-reserved 仍抬 56（resized 定高卡不重叠）；展开且同排
-   只按 30 预留，不再多让 26px 空档。 */
-.composer-run-strip {
-  flex-wrap: wrap;
+/* The state and its disclosure stay together when the metrics wrap. */
+.composer-run-strip__main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 .composer-run-strip__more {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  height: 18px;
-  padding: 0 7px;
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-pill);
+  min-height: var(--button-small-height);
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--button-radius);
   background: transparent;
-  color: var(--fg-dim);
+  color: var(--fg);
   font: inherit;
-  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   white-space: nowrap;
-  transition: color var(--dur-fast), border-color var(--dur-fast), background var(--dur-fast);
+  transition: background var(--dur-fast);
 }
 .composer-run-strip__more:hover,
 .composer-run-strip__more[aria-expanded="true"] {
-  color: var(--fg);
-  border-color: var(--border);
   background: var(--bg-soft);
 }
 .composer-run-strip__more:focus-visible {
@@ -49399,10 +49408,6 @@ button.statusbar__mcp:focus-visible {
   box-shadow: var(--focus-ring);
 }
 .composer-run-strip__detail {
-  /* tl1508b 修①：100% 基准改 0 1 auto——单个 flex 项要么整块同排、要么整块
-     折到第二行（flex-wrap 的换行判定按假想主尺寸进行，min-width:0 不影响换行
-     阈值），不再无条件占据第二行；折到第二行后自身宽度超限（极窄）由内部
-     flex-wrap 分行 + 子项 ellipsis 兜底。 */
   flex: 0 1 auto;
   display: flex;
   flex-wrap: wrap;
@@ -49411,8 +49416,10 @@ button.statusbar__mcp:focus-visible {
   max-width: 100%;
   padding-bottom: 3px;
   color: var(--fg-dim);
-  font-size: var(--text-xs);
-  white-space: nowrap;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 /* display:flex 会压掉 UA 的 [hidden] 兜底，必须显式回收。 */
 .composer-run-strip__detail[hidden] {
@@ -49427,7 +49434,7 @@ button.statusbar__mcp:focus-visible {
    修法一律补 min-width:0 + overflow:hidden + text-overflow:ellipsis（不新造
    机制，与 statusbar__extension-label/jobs-popover 等既有约束同款）。 */
 
-/* 状态行读数（同排一行形态下与主行共处，必须可收缩截断，不得顶开状态词）。 */
+/* Wrap detailed readings within the available row, including large text. */
 .composer-run-strip__metrics,
 .composer-run-strip__tally {
   min-width: 0;
@@ -49954,7 +49961,13 @@ button.statusbar__mcp:focus-visible {
   white-space: nowrap;
   position: sticky;
   top: 0;
-  background: var(--bg, inherit);
+  /* tl2617（20261231 用户截图实证「本质是没做好遮罩」）：tl1415 同族未跟——
+     表头是滚动容器（.tlpanel__table-wrap overflow:auto）内的浮层，缺 z-index
+     时 collapse 表格的行绘制盖过 sticky th，行文字从表头底下穿过、文字叠文字。
+     照 rc-maintable__head 判例：z-index 用统一定级，背景取浮层实底
+     var(--bg-elev)（modal 同款），遮罩不透。 */
+  z-index: var(--z-inline-sticky);
+  background: var(--bg-elev);
 }
 .tlpanel__table td {
   padding: 5px 10px;

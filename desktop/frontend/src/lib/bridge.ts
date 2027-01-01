@@ -7,6 +7,7 @@ import type * as GeneratedApp from "../../wailsjs/go/main/App";
 import type { appstate as GeneratedAppstate } from "../../wailsjs/go/models";
 import type { InvocationRequest } from "./invocationDisplay";
 import type { PlanUsageResult } from "./planUsage";
+import type { SkillUsageReport } from "./skillUsage";
 import type { FollowupBindings } from "./pendingFollowup";
 import type { ACPListenStatusView, OutputStyleListView, QuickCommandEntry } from "./settingsViewTypes";
 import type {
@@ -1602,6 +1603,8 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   HeartbeatSaveTasks(tasks: unknown): Promise<void>;
   HeartbeatReloadConfig(): Promise<unknown>;
   HeartbeatSaveConfig(update: unknown): Promise<unknown>;
+  HeartbeatGetTask(target: { id: string; createdAt: number }): Promise<unknown>;
+  HeartbeatUpdateTask(update: unknown): Promise<unknown>;
   HeartbeatTriggerNow(id: string): Promise<void>;
   HeartbeatGenerateID(): Promise<string>;
   Submit(input: string): Promise<void>;
@@ -1915,6 +1918,7 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   MCPMarketplace(query: string): Promise<MCPMarketplaceView>;
   MCPMarketplaceResolve(registryName: string): Promise<MCPMarketplaceEntry>;
   SkillsSettings(): Promise<SkillsSettingsView>;
+  SkillUsage(): Promise<SkillUsageReport>;
   // tl1422: external agent one-click import (commands/skills/MCP).
   AgentImportScan(): Promise<AgentImportScanView>;
   AgentImportImport(requests: AgentImportRequestView[]): Promise<AgentImportReceiptView>;

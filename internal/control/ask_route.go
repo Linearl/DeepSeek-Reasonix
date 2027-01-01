@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"reasonix/internal/agent"
 	"reasonix/internal/config"
 )
 
@@ -153,10 +154,10 @@ func cascadeAskWaitFor(configured time.Duration) time.Duration {
 //     without behavior archaeology.
 func routeAsk(in askRouteInputs) AskRoute {
 	route := routeAskDecision(in)
-	log.Printf("[ask-route] routeAsk → %s (reason=%s risk=%s autopilot=%v grant=%v heartbeatTurn=%v cascadeLive=%v hopExhausted=%v source=%q heartbeat=%v responder=%v liveness=%v cascadeWait=%s task=1022)",
+	log.Printf("[ask-route] routeAsk → %s (reason=%s risk=%s autopilot=%v grant=%v heartbeatTurn=%v cascadeLive=%v hopExhausted=%v heartbeat=%v responder=%v liveness=%v cascadeWait=%s task=1022)",
 		route.Channel, route.Reason, askRouteRiskName(in.risk), in.autopilot, in.explicitGrant,
 		in.heartbeatTurn, in.cascadeLive, in.hopExhausted,
-		in.source.Contact, in.source.Heartbeat, in.source.AskResponder, in.source.Liveness,
+		in.source.Heartbeat, in.source.AskResponder, in.source.Liveness,
 		in.cascadeWait)
 	return route
 }
@@ -330,37 +331,49 @@ func (c *Controller) cascadeAskWaitFromContext() time.Duration {
 	return cascadeAskWaitFor(c.cascadeAskWait)
 }
 
-// cascadeSourceFor asks the host for what it knows about THIS session's task
-// source, via the same onCascadeDelegate resolver the hop uses — the
-// declaration lives with the topology. A nil resolver or a miss yields the
-// zero source (no contact), which routes local. Liveness is probed with a
-// short bounded call so a wedged source cannot stall the route decision
-// itself (the hop below has its own bounded wait either way).
-func (c *Controller) cascadeSourceFor(ctx context.Context) CascadeSource {
-	if c == nil || c.onCascadeDelegate == nil || !config.CascadeApprovalLive() {
-		return CascadeSource{}
+// Resolve once: a rotating task source must not lend its capability to a
+// different delegate between the route check and the actual hop (tl2602).
+// A forwarded tool approval must also prove this turn's own delegation: its
+// responder and source come from the same approvalHop lookup — it cannot
+// borrow the contact-only fallback used by ordinary asks (HEAD's
+// cascadeSourceFor, folded into the askRoute decision).
+func (c *Controller) askRoute(ctx context.Context, in askRouteInputs) (agent.Asker, AskRoute) {
+	if c.onCascadeDelegate == nil || !config.CascadeApprovalLive() || ctx.Err() != nil {
+		return nil, AskRoute{}
+	}
+	in.cascadeLive = true
+	in.hopExhausted = agent.CascadeHopExhausted(ctx)
+	in.cascadeWait = c.cascadeAskWaitFromContext()
+	if _, forwarded := ctx.Value(approvalHopKey{}).(*approvalHop); forwarded {
+		if hop := c.approvalDelegate(ctx); hop != nil {
+			in.source = hop.source
+			return hop, routeAsk(in)
+		}
+		return nil, AskRoute{}
 	}
 	delegate, source, ok := c.onCascadeDelegate(c.SessionPath())
 	if !ok || delegate == nil || strings.TrimSpace(source) == "" {
-		return CascadeSource{}
+		return nil, AskRoute{}
 	}
-	src := CascadeSource{Contact: source}
+	in.source.Contact = source
 	if c.onCascadeSourceCapability != nil {
 		if declared := c.onCascadeSourceCapability(source); declared != nil {
-			src = *declared
-			src.Contact = source
+			if declared.Contact != "" && declared.Contact != source {
+				return nil, AskRoute{}
+			}
+			in.source = *declared
+			in.source.Contact = source
 		}
 	}
-	// Liveness probe: a bounded Ask with an empty batch never reaches the
-	// source's user (Ask answers a zero-question batch trivially); a source
-	// that cannot even accept the call is not alive for cascade purposes.
-	if !src.Liveness && src.AskResponder {
-		probeCtx, cancel := context.WithTimeout(ctx, cascadeProbeTimeout)
-		defer cancel()
-		_, err := delegate.Ask(probeCtx, nil)
-		src.Liveness = err == nil
+	if !in.source.Liveness {
+		candidate := in
+		candidate.source.Liveness = true
+		if routeAskDecision(candidate).Channel == AskChannelCascade {
+			_, err := boundedAsk(ctx, delegate, nil, cascadeProbeTimeout, nil)
+			in.source.Liveness = err == nil
+		}
 	}
-	return src
+	return delegate, routeAsk(in)
 }
 
 // cascadeProbeTimeout bounds the liveness probe above; short enough that a

@@ -27,7 +27,7 @@ import { fireMockCrashDrill } from "../lib/crashMock";
 import { setSplitViewEnabled } from "../lib/splitView";
 import { useRevealLocationWithParentFallback } from "../lib/revealLocation";
 import { type DictKey } from "../lib/i18n";
-import { LabSectionCard, SettingsField } from "./SettingsForm";
+import { LabSectionCard, SettingsField, SettingsInfoButton } from "./SettingsForm";
 import { EXPERIMENT_FEATURE_TIERS, LAB_WALL_PICKS, type TierFeatureId } from "../lib/experimentTiers";
 import { findLabEntry, labEntries, labEntryBadgeTier, labEntryLightOn, resolveLabLayout } from "../lab/labLayout";
 import labLayoutYaml from "../lab/lab-layout.yaml?raw";
@@ -1844,12 +1844,20 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   入口开 DAG 流程图）。tl1741 返修：无开关展示行（面板/模板
                   常显，主键+家族子键已退役；glmPlanUsage 展示行先例）。 */}
               <SettingsField testId="lab-toggle-workflowPanel" label={labLabel("workflowPanel", t("settings.workflowPanel"))} icon={<Sparkles size={18} />} stacked>
-                <p className="settings-field__hint">{t("settings.workflowPanelHint")}</p>
+                {/* tl2563 二期：常显收成做判断所需的短句（是什么+默认态+生效时机），
+                    交互细节收进标题旁信息按钮按需查看；全文键不动（详情零丢失）。 */}
+                <p className="settings-field__hint">
+                  {t("settings.workflowPanelHintShort")}
+                  <SettingsInfoButton name={t("settings.workflowPanelInfoName")}>{t("settings.workflowPanelHint")}</SettingsInfoButton>
+                </p>
               </SettingsField>
               {/* tl1454 附属展示行：用户自定义工作流模板（workflowPanel 家族
                   子键，不挂独立徽章）——模板视图随面板常开（键已退役）。 */}
               <SettingsField testId="lab-toggle-workflowTemplates" label={labLabel("workflowTemplates", t("settings.workflowTemplates"))} icon={<Sparkles size={18} />} stacked>
-                <p className="settings-field__hint">{t("settings.workflowTemplatesHint")}</p>
+                <p className="settings-field__hint">
+                  {t("settings.workflowTemplatesHintShort")}
+                  <SettingsInfoButton name={t("settings.workflowTemplatesInfoName")}>{t("settings.workflowTemplatesHint")}</SettingsInfoButton>
+                </p>
               </SettingsField>
               {/* 成员行 3：任务完成摘要（原 ui 独立卡，可选档——每轮结果卡）。 */}
               <SettingsField testId="lab-toggle-completionSummary" label={labLabel("completionSummary", t("settings.completionSummary"))} hint={t("settings.completionSummaryHint")} icon={<Sparkles size={18} />}>

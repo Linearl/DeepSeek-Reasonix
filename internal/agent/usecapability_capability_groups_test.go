@@ -119,6 +119,7 @@ func TestScenario6SearchHitCarriesGroupAndCallHint(t *testing.T) {
 	proxy := newCapabilityGroupsProxy(t, map[string]string{
 		"qq": "Send a message through QQ.",
 	})
+	proxy.registry.Add(stubTool{name: "qq"})
 	out, err := proxy.Execute(context.Background(), json.RawMessage(`{"action":"search","query":"qq","limit":5}`))
 	if err != nil {
 		t.Fatalf("search: %v", err)
@@ -141,7 +142,7 @@ func TestScenario6SearchHitCarriesGroupAndCallHint(t *testing.T) {
 	if hit.Group == "" || hit.GroupID != "tool:group/im" {
 		t.Fatalf("search hit lost group membership: %+v", hit)
 	}
-	if !strings.Contains(hit.CallHint, `"capability_id":"tool:qq"`) {
+	if !json.Valid([]byte(hit.CallHint)) || !strings.Contains(hit.CallHint, `"capability_id":"tool:qq"`) || !strings.Contains(hit.CallHint, `"action":"inspect"`) {
 		t.Fatalf("call hint is not copy-pasteable: %q", hit.CallHint)
 	}
 }

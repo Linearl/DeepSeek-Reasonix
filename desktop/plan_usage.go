@@ -52,6 +52,7 @@ import (
 	"time"
 
 	"reasonix/internal/config"
+	"reasonix/internal/planusage"
 )
 
 // Endpoint bases are vars only so the test suite can repoint them at an
@@ -148,6 +149,7 @@ const (
 // planUsageTarget is one resolved, plan-capable provider entry.
 type planUsageTarget struct {
 	family   string // a planFamily* id
+	product  string // catalog product, independent of the shared quota host
 	endpoint string
 	bearer   bool // zhipu takes the raw key; kimi/minimax/mimo take Bearer
 	provider string
@@ -180,7 +182,7 @@ func planUsageTargetForEntry(e *config.ProviderEntry) (planUsageTarget, bool) {
 	}
 	base := strings.TrimSpace(e.BaseURL)
 	env := strings.TrimSpace(e.APIKeyEnv)
-	target := planUsageTarget{region: catalog.Region}
+	target := planUsageTarget{region: catalog.Region, product: catalog.Product}
 	switch catalog.BrandID {
 	case "zai":
 		switch {
@@ -527,29 +529,12 @@ func flexibleNumber(v json.RawMessage) (float64, bool) {
 // TOKENS_LIMIT or CREDIT_LIMIT (case-insensitive). A success:false body is a
 // business-level error, not a parse failure.
 func parseZhipuPlanUsage(body []byte) ([]PlanUsageWindow, string, error) {
-	var payload struct {
-		Success *bool  `json:"success"`
-		Msg     string `json:"msg"`
-		Data    *struct {
-			Limits []struct {
-				Type          string          `json:"type"`
-				Percentage    json.RawMessage `json:"percentage"`
-				NextResetTime json.RawMessage `json:"nextResetTime"`
-				Unit          *int64          `json:"unit"`
-			} `json:"limits"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return nil, "parse", fmt.Errorf("decode zhipu plan usage: %w", err)
-	}
-	if payload.Success != nil && !*payload.Success {
-		// Business-level answer (deterministic) — a note for the UI, never a
-		// Go error: the frontend keeps showing the note instead of a rejected
-		// promise, mirroring cc-switch's success:false quota shape.
+	limits, code := planusage.Decode(body)
+	switch code {
+	case "upstream_unavailable":
 		return nil, "api-error", nil
-	}
-	if payload.Data == nil {
-		return nil, "parse", fmt.Errorf("zhipu plan usage: missing data field")
+	case "parse_error":
+		return nil, "parse", fmt.Errorf("invalid zhipu plan usage response")
 	}
 	type entry struct {
 		percent float64
@@ -557,7 +542,7 @@ func parseZhipuPlanUsage(body []byte) ([]PlanUsageWindow, string, error) {
 	}
 	var fiveHour, weekly *entry
 	var unclassified []entry
-	for _, limit := range payload.Data.Limits {
+	for _, limit := range limits {
 		t := strings.ToUpper(strings.TrimSpace(limit.Type))
 		if t != "TOKENS_LIMIT" && t != "CREDIT_LIMIT" {
 			continue

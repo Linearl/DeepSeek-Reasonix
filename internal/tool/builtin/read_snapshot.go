@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,8 +12,8 @@ import (
 	"reasonix/internal/tool"
 )
 
-// Full/range reads may capture a bounded source for version-safe paging. A
-// preview never scans a large file merely to establish a whole-file identity.
+// Only full reads and host-requested snapshots need a bounded whole-file
+// identity. Ordinary previews keep the cheaper paging anchor.
 const maxReadSnapshotBytes = 64 << 20
 
 // readFilePrefixAnchorBytes is the head sampled to fingerprint an oversized
@@ -71,6 +72,26 @@ func (r readFile) ExecuteRead(ctx context.Context, args json.RawMessage) (string
 		}
 		info, statErr := f.Stat()
 		if statErr == nil && info.Mode().IsRegular() && info.Size() <= limit {
+			if info.Size() > readFileDetectSample && p.Intent != tool.ReadIntentFull {
+				// Hash the exact stream that serves the window, without buffering
+				// the rest of the file or giving those bytes to the model.
+				defer f.Close()
+				raw := &io.LimitedReader{R: readContextReader{ctx, f}, N: info.Size() + 1}
+				h := sha256.New()
+				output, err = r.scanEncoded(io.TeeReader(raw, h), p.Offset, p.Limit)
+				if err == nil {
+					_, err = io.Copy(h, raw)
+				}
+				if err != nil {
+					return "", tool.ReadResultEnvelope{}, err
+				}
+				if raw.N != 1 {
+					return "", tool.ReadResultEnvelope{}, &tool.OperationError{Diagnostic: tool.OperationDiagnostic{Code: tool.ReadSourceChanged, Path: rp.Path, Recovery: "restart the read with a fresh explicit range"}, Cause: ErrFileChanged}
+				}
+				source.Identity = fmt.Sprintf("raw-sha256:%x", h.Sum(nil))
+				env, _ := r.ReadEnvelope(ctx, args, output)
+				return output, env, nil
+			}
 			raw, readErr := io.ReadAll(io.LimitReader(readContextReader{ctx, f}, limit+1))
 			if readErr != nil {
 				_ = f.Close()

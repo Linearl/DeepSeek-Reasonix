@@ -70,7 +70,8 @@ ok(
   "bot-install QRCodeSVG still renders value={installQrURL}",
 );
 for (const [name, src] of [["zh", zhSource], ["en", enSource], ["zh-TW", zhTWSource]] as const) {
-  ok(src.includes('"settings.botMobileRemoteTitle"'), `${name} keeps the botMobileRemote locale keys (pre-existing surface intact)`);
+  ok(src.includes('"settings.botInstallQrAlt"'), `${name} keeps the live QR image label`);
+  ok(!src.includes('"settings.botMobileRemoteTitle"'), `${name} omits the retired bot remote title`);
 }
 ok(
   // tl2116 mock 拆分：mock 实现断言改读 bridgeBrowserMock.ts（rot154 批1，根因 0e58fa6818）。

@@ -138,6 +138,7 @@ func TestShutdownRecordsLKGOnlyAfterReady(t *testing.T) {
 	a := NewApp()
 	// Pre-ready shutdown is a no-op for LKG (startupReady is false).
 	a.shutdown(context.Background())
+	a = NewApp()
 	a.startupReady.Store(true)
 	// Post-ready shutdown attempts RecordHealthyConfig; missing user config is fine.
 	a.shutdown(context.Background())
@@ -276,6 +277,9 @@ func TestShutdownPersistsRecoveryPathCommittedAfterCallback(t *testing.T) {
 	}
 	if got := saved.Tabs[0].SessionPath; got != recoveryPath {
 		t.Fatalf("saved shutdown session path = %q, want recovery path %q", got, recoveryPath)
+	}
+	if tab.SessionLeaseRuntimeKey() != "" {
+		t.Fatal("shutdown retained the committed recovery lease")
 	}
 	if len(ctrl.calls) != 2 || ctrl.calls[0] != "shutdown-snapshot" || ctrl.calls[1] != "close" {
 		t.Fatalf("shutdown call order = %v, want [shutdown-snapshot close]", ctrl.calls)

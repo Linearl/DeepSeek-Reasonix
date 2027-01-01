@@ -26,11 +26,12 @@ export async function enqueueInboxGuidanceForActiveTurn(
   submit: string,
   structured?: StructuredInvocationSubmit,
   knownTurnId?: string,
+  turnKey?: string,
 ): Promise<InboxGuidanceReceipt> {
   const turnId = !structured && typeof binding.EnqueueInboxSteerForTurn === "function"
     ? await resolveActiveTurnId(binding, tabId, knownTurnId)
     : knownTurnId;
-  return enqueueInboxGuidance(binding, tabId, display, submit, structured, { steer: true, turnId });
+  return enqueueInboxGuidance(binding, tabId, display, submit, structured, { steer: true, turnId, turnKey });
 }
 
 export async function enqueueInboxGuidance(
@@ -39,14 +40,15 @@ export async function enqueueInboxGuidance(
   display: string,
   submit: string,
   structured?: StructuredInvocationSubmit,
-  opts?: { steer?: boolean; turnId?: string; idempotency?: string },
+  opts?: { steer?: boolean; turnId?: string; turnKey?: string; idempotency?: string },
 ): Promise<InboxGuidanceReceipt> {
   // Task 51 UI-2: collapse a same-text same-structure double submit inside a
   // short window. The first attempt owns the durable enqueue; the second is a
   // no-op that reports the already-queued item id.
   // 任务 828：窗口只覆盖拿到持久收据的尝试——未执行拒绝/无 itemId 的失败在
   // 返回前撤销记录，保证「known unexecuted request remains retryable」。
-  const fp = structuredFingerprint(structured);
+  // The same tab can change sessions or resume a turn ID inside the dedup window.
+  const fp = JSON.stringify([opts?.turnKey, opts?.turnId, structuredFingerprint(structured)]);
   const prior = noteInboxEnqueue(tabId, display, fp);
   if (prior) {
     return { itemId: prior.itemId, duplicate: true };

@@ -43,9 +43,9 @@ import {
 import { SubagentLiveContext } from "./LiveStreamContext";
 import type { Translator } from "../lib/i18n";
 import { ReadOnlyBatch } from "./ReadOnlyBatch";
-import { ViewedImageLazy } from "./ViewedImageLazy";
+import { ToolImageGallery } from "./ToolImageGallery";
 import { ViewedAudio } from "./ViewedAudio";
-import { resolveGeneratedAudioPaths, resolveGeneratedImagePaths, resolveViewedImagePath } from "../lib/viewedImage";
+import { resolveGeneratedAudioPaths, resolveToolImages } from "../lib/viewedImage";
 import { useWorkProcessPresentation } from "../lib/sessionExperience";
 import { useTranscriptUserResizeIntent } from "./TranscriptLayoutIntentContext";
 import { resolveToolCardDefaultOpen } from "../lib/transcriptRowGeometry";
@@ -362,9 +362,8 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
       setSubagentReasoningOpen(false);
     }
   }, [liveFollow, presentation, subagentActive, subagentReasoningRunning]);
-  // Lazy-load full tool data from the backend when the card is expanded and
-  // the in-memory copy was archived for memory efficiency.
-  const { data: fullData, loading: fullDataLoading, failed: fullDataFailed, retry: retryFullData } = useArchivedToolData(item, tabId, open);
+  const preview = hideViewedImage ? undefined : resolveToolImages(item);
+  const { data: fullData, loading: fullDataLoading, failed: fullDataFailed, retry: retryFullData } = useArchivedToolData(item, tabId, open || preview?.paths.length === 0);
   const [appInstance, setAppInstance] = useState<MCPAppInstanceView | null>(null);
   const disposeAppInstance = useCallback((instanceToken: string) => {
     setAppInstance((current) => current?.instanceToken === instanceToken ? null : current);
@@ -373,12 +372,11 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
   // tl1475: while this call's arguments are still streaming (partial dispatch, no full args yet), the pending card's args surface falls back to the
   // backend-sampled head+tail excerpt so the body visibly fills as the model writes. Cleared the moment the full dispatch lands (args take over).
   const streamingPreview = item.status === "running" && !item.args && !fullData ? item.argsPreview || "" : "";
-  const effectiveArgs = archivedWithoutFullData ? "" : (fullData?.args ?? (item.args || streamingPreview));
   const effectiveOutput = fullData?.output ?? item.output;
-  // tl2320 r3: pass the host-resolved proxy metadata so a use_capability call that
-  // resolved to view_image renders its thumbnail (same parser as ReadOnlyBatch).
-  const viewedImagePath = resolveViewedImagePath(item.name, effectiveArgs, { resolvedName: item.resolvedName, output: effectiveOutput });
-  const generatedImagePaths = item.name === "generate_image" ? resolveGeneratedImagePaths(effectiveOutput) : [];
+  // Ask results include the question and choices. Older records still need the original args.
+  const recordedAsk = item.name === "ask" && /^(?:error: [^\n]*\n)?\[ask\]\n/.test(effectiveOutput ?? "");
+  const effectiveArgs = archivedWithoutFullData || recordedAsk ? "" : (fullData?.args ?? (item.args || streamingPreview));
+  const images = preview?.paths.length === 0 && fullData ? resolveToolImages(item, fullData) : preview;
   const generatedAudioPaths = item.name === "generate_speech" ? resolveGeneratedAudioPaths(effectiveOutput) : [];
   const execution = fullData?.execution ?? item.execution;
   const isWebSearch = item.name === "web_search";
@@ -403,15 +401,21 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
   // tl1613: the command block reads the raw command directly (never the description) so the two-layer card keeps "human title on the collapsed row,
   // verbatim command in the expandable body".
   const shellCommand = isShellCard ? shellCommandOf(effectiveArgs) : "";
-  const displayOutput = isWebSearch || toolOutputDuplicatesError(effectiveOutput, item.error) ? undefined : effectiveOutput;
+  const displayOutput = isWebSearch || (!recordedAsk && toolOutputDuplicatesError(effectiveOutput, item.error)) ? undefined : effectiveOutput;
   // tl1438: a use_capability inspect output carries the machine schema layer (per-param rows derived from the engine's registered schema). Rendered as its
   // own collapsible block above the raw output; the prose stays untouched.
   const inspectSchema = displayOutput ? capabilityInspectSchema(item.name, effectiveArgs, displayOutput) : undefined;
   const previewDiff = item.fileDiff?.diff ? item.fileDiff : undefined;
   const diffs = previewDiff || archivedWithoutFullData ? [] : diffsFor(item.name, effectiveArgs);
-  const subject = fullData
+  const rawSubject = fullData
     ? subjectOf(item.name, effectiveArgs)
     : item.subject || subjectOf(item.name, effectiveArgs) || (streamingPreview ? streamingToolSubject(item.name, streamingPreview) : "");
+  // Host-resolved image calls may have legacy aliases or archived arguments.
+  const subject = item.name === "use_capability" &&
+    (item.resolvedName === "view_image" || item.resolvedName === "generate_image") &&
+    (!rawSubject || rawSubject === "call")
+    ? item.capabilityId || item.resolvedName
+    : rawSubject;
   const shellName = isShellCard ? shellDisplayName(execution) : (displayName ?? item.name);
   const shellSummary = execution && item.status !== "running" ? shellSettledSummary(t, execution, item.durationMs) : "";
   const verificationLabel = shellVerificationLabel(t, execution?.verification);
@@ -546,13 +550,10 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
         )}
       </button>
 
+      {images && images.paths.length > 0 && <ToolImageGallery {...images} tabId={tabId} />}
       {/* tl2144: 工具卡正文接划选通道——marker 让 retention pointerdown 不再
           清选区，工具条经 MESSAGE_SELECTION_SELECTOR（.tool__body 新增项）弹出。
           头行是 button 不在 marker 内（点开展开/收起行为零变化）。 */}
-      {!hideViewedImage && viewedImagePath && item.status === "done" && <div className="tool__viewed-images">
-        <div className="tool__viewed-images-title">{t("tool.viewedImages", { n: 1 })}</div>
-        <ViewedImageLazy paths={[viewedImagePath]} tabId={tabId} />
-      </div>}
       <div ref={toolBodyRef} className="tool__body" data-transcript-selectable="message">
 
         {open && (fullDataLoading || fullDataFailed) && (
@@ -688,10 +689,6 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
 
         {!isWebSearch && hasArgsOrOutput && (
           <>
-            {!hideViewedImage && generatedImagePaths.length > 0 && item.status === "done" && <div className="tool__viewed-images">
-              <div className="tool__viewed-images-title">{t("tool.generatedImages", { n: generatedImagePaths.length })}</div>
-              <ViewedImageLazy paths={generatedImagePaths} tabId={tabId} />
-            </div>}
             {!hideViewedImage && generatedAudioPaths.length > 0 && item.status === "done" && <div className="tool__viewed-images">
               <div className="tool__viewed-images-title">{t("tool.generatedAudio")}</div>
               {generatedAudioPaths.map((path) => <ViewedAudio key={path} path={path} tabId={tabId} />)}
@@ -772,7 +769,7 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
           </div>
         )}
 
-        {errorText && (
+        {errorText && !(recordedAsk && effectiveOutput?.includes(errorText)) && (
           <div className={`tool__err${hasErrorDetails ? " tool__err--compact" : ""}`}>
             {hasErrorDetails ? (
               <>

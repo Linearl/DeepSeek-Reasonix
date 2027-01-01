@@ -96,7 +96,7 @@ func TestShutdownBodyWedgedTabDoesNotTripWatchdog(t *testing.T) {
 	shutdownExit = func(code int) { t.Errorf("watchdog force-exited the process: code=%d (the incident pattern)", code) }
 
 	// Reproduce the shutdownBody per-tab loop shape: one wedged tab between
-	// two healthy ones. All three leases-equivalent cleanups must run.
+	// two healthy ones. All three tabs must get a teardown attempt.
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	cleaned := 0
@@ -113,7 +113,7 @@ func TestShutdownBodyWedgedTabDoesNotTripWatchdog(t *testing.T) {
 		if !wedged && !ok {
 			t.Fatal("healthy tab reported abandoned")
 		}
-		cleaned++ // lease release + runtime cleanup run regardless
+		cleaned++
 	}
 	if cleaned != 3 {
 		t.Fatalf("cleaned %d tabs, want 3 — a wedged tab must not skip the others", cleaned)

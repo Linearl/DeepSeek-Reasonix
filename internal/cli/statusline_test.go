@@ -23,15 +23,21 @@ import (
 	"reasonix/internal/tool"
 )
 
+func statuslineStdinCommand() string {
+	if runtime.GOOS == "windows" {
+		return "more"
+	}
+	return "cat"
+}
+
 // TestRunStatuslineCmd checks the custom status-line runner: it returns the
 // first stdout line and forwards the JSON payload on stdin.
 func TestRunStatuslineCmd(t *testing.T) {
 	firstLineCmd := "printf 'row-one\\nrow-two\\n'"
-	stdinCmd := "cat"
+	stdinCmd := statuslineStdinCommand()
 	failCmd := "exit 3"
 	if runtime.GOOS == "windows" {
 		firstLineCmd = "echo row-one & echo row-two"
-		stdinCmd = "more"
 		failCmd = "exit /b 3"
 	}
 
@@ -82,7 +88,7 @@ func TestModelSwitchRefreshesCustomStatusline(t *testing.T) {
 	oldCtrl := control.New(control.Options{Label: "old-model"})
 	newCtrl := control.New(control.Options{Label: "new-model"})
 	m := newChatTUI(oldCtrl, "", make(chan event.Event, 1), 80)
-	m.statuslineCmd = "cat"
+	m.statuslineCmd = statuslineStdinCommand()
 	m.statuslineOut = `{"model":"old-model"}`
 
 	_, cmd := m.Update(modelSwitchMsg{

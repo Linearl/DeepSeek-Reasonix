@@ -1,4 +1,5 @@
 import { asArray } from "./array";
+import type { Translator } from "./i18n";
 import { isRuntimeSessionNode, isTopicNode, type WorkbenchOrganizeMode, type WorkbenchSortMode } from "./projectTreeTopic";
 import { topicActivityTime } from "./session";
 import type { ProjectNode } from "./types";
@@ -192,4 +193,24 @@ export type ProjectTreeBodyState = "loading" | "rows" | "empty";
 export function projectTreeBodyState(options: { initialReadSettled: boolean; hasRows: boolean }): ProjectTreeBodyState {
   if (!options.initialReadSettled) return "loading";
   return options.hasRows ? "rows" : "empty";
+}
+
+export function revealLabelKey(platform: string): "projectTree.revealInFinder" | "projectTree.revealInExplorer" | "projectTree.revealInFileManager" {
+  if (platform === "darwin") return "projectTree.revealInFinder";
+  if (platform === "windows") return "projectTree.revealInExplorer";
+  return "projectTree.revealInFileManager";
+}
+
+export function projectColorLabel(t: Translator, color?: string): string {
+  switch (color) {
+    case "red": return t("projectTree.colorRed");
+    case "orange": return t("projectTree.colorOrange");
+    case "amber": return t("projectTree.colorAmber");
+    case "green": return t("projectTree.colorGreen");
+    case "teal": return t("projectTree.colorTeal");
+    case "blue": return t("projectTree.colorBlue");
+    case "purple": return t("projectTree.colorPurple");
+    case "pink": return t("projectTree.colorPink");
+    default: return t("projectTree.colorDefault");
+  }
 }

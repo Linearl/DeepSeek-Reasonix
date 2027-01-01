@@ -16,28 +16,32 @@ import (
 // the fallback is the pre-225 local prompt — the safe side.
 
 type cascadeGrant struct {
-	source    string
-	grantedAt time.Time
+	source     string
+	messageID  string
+	grantedAt  time.Time
+	generation uint64
 }
 
 const cascadeGrantTTL = 24 * time.Hour
 
 var (
-	cascadeGrantsMu sync.Mutex
-	cascadeGrants   = map[string]cascadeGrant{}
+	cascadeGrantsMu        sync.Mutex
+	cascadeGrants          = map[string]cascadeGrant{}
+	cascadeGrantGeneration uint64
 )
 
 // cascadeApp is set at desktop startup; one App per process.
 var cascadeApp *App
 
-func registerCascadeGrant(target, source string) {
+func registerCascadeGrant(target, source, messageID string) {
 	target = strings.TrimSpace(target)
 	source = strings.TrimSpace(source)
-	if target == "" || source == "" || target == source {
+	if target == "" || source == "" || target == source || strings.TrimSpace(messageID) == "" {
 		return
 	}
 	cascadeGrantsMu.Lock()
-	cascadeGrants[target] = cascadeGrant{source: source, grantedAt: time.Now()}
+	cascadeGrantGeneration++
+	cascadeGrants[target] = cascadeGrant{source: source, messageID: messageID, grantedAt: time.Now(), generation: cascadeGrantGeneration}
 	cascadeGrantsMu.Unlock()
 }
 
@@ -58,15 +62,15 @@ func cascadeDelegateFor(selfPath string) (agent.Asker, string, bool) {
 	cascadeGrantsMu.Lock()
 	grant, has := cascadeGrants[contact]
 	cascadeGrantsMu.Unlock()
-	if !has || time.Since(grant.grantedAt) > cascadeGrantTTL {
+	if !has || time.Since(grant.grantedAt) >= cascadeGrantTTL {
 		return nil, "", false
 	}
 	for _, t := range cascadeApp.sessionCollabLiveTargets(nil) {
 		if t.contactID != grant.source || t.ctrl == nil {
 			continue
 		}
-		if asker, ok := t.ctrl.(agent.Asker); ok {
-			return asker, grant.source, true
+		if ctrl, ok := t.ctrl.(*control.Controller); ok && ctrl != nil {
+			return control.CascadeGrant{Controller: ctrl, MessageID: grant.messageID, Generation: grant.generation}, grant.source, true
 		}
 	}
 	return nil, "", false
@@ -101,5 +105,3 @@ func cascadeSourceCapabilityFor(source string) *control.CascadeSource {
 	}
 	return nil
 }
-
-

@@ -41,12 +41,13 @@ type UseCapabilityTool struct {
 	// specs are the boot-converted plugin specs (env expansion, workspace
 	// overrides and timeouts). The proxy never rebuilds
 	// specs from raw config entries — that would fork the conversion logic.
-	specs    []plugin.Spec
-	runtime  *MCPCapabilityRuntime
-	registry *tool.Registry // live registry for already-exposed MCP tools
-	ledger   *capability.Ledger
-	audit    *capability.Audit
-	catalog  func() capability.Catalog
+	specs       []plugin.Spec
+	runtime     *MCPCapabilityRuntime
+	registry    *tool.Registry // live registry for already-exposed MCP tools
+	searchScope capabilitySearchScope
+	ledger      *capability.Ledger
+	audit       *capability.Audit
+	catalog     func() capability.Catalog
 	// toolResultSession is bound by Agent.New; clones leave it empty so parent transcripts cannot
 	// leak into planner or child frontends before their Agent binds them.
 	toolResultMu      sync.RWMutex
@@ -86,15 +87,16 @@ func (t *UseCapabilityTool) CloneForAgent(ledger *capability.Ledger, audit *capa
 		state = &mcpProxySharedState{connected: map[string]bool{}}
 	}
 	clone := &UseCapabilityTool{
-		host:             t.host,
-		lifeCtx:          t.lifeCtx,
-		specs:            t.specs,
-		runtime:          t.runtime,
-		registry:         t.registry,
-		ledger:           ledger,
-		audit:            audit,
-		catalog:          t.catalog,
-		state:            state,
+		host:        t.host,
+		lifeCtx:     t.lifeCtx,
+		specs:       t.specs,
+		runtime:     t.runtime,
+		registry:    t.registry,
+		searchScope: t.searchScope,
+		ledger:      ledger,
+		audit:       audit,
+		catalog:     t.catalog,
+		state:       state,
 	}
 	return clone
 }
@@ -112,46 +114,6 @@ func (t *UseCapabilityTool) Description() string {
 		" ACTION PARAMETERS: list — kind? (skill|tool|source|session|mcp|group), limit? (default 30, max 50), offset?; the default is the SUMMARY tier (30 rows x 240B descriptions) — do NOT use list to pull full descriptions, inspect one exact id for those. search — query is REQUIRED (example: {\"action\":\"search\",\"query\":\"<topic keywords>\",\"limit\":5}); limit 1-8. inspect — capability_id required; group docs use tool:group/<group>." +
 		" TWO VOLUME GUARDS: before a list detail=true full dump the host reports total entries and bytes; if the dump would exceed the injection budget the call is refused with pagination guidance — that is a guardrail working, not a failure." +
 		" GROUP DIRECTORY: list kind=group prints one row per capability group (name | scenario (N deep members) | entry tool | example); inspect tool:group/<group> for a group's member card; search hits carry their group and a copy-paste call hint."
-}
-
-// declineCapabilityIDs merges the single id and the batch list into a stable,
-// deduplicated order (single id first), so one call can dismiss many
-// candidates the capability route listed for the turn. Every id is sanitized
-// (task 975) so a control-character-battered id still matches the ledger key
-// it is supposed to mark declined.
-func declineCapabilityIDs(id string, batch []string) []string {
-	// Hint deliberately drops the +1: len(batch)+1 is an overflow-prone sum
-	// for the allocator on 32-bit builds (codeql
-	// go/allocation-size-overflow); the single-id prepend costs at most one
-	// amortized growth.
-	candidates := make([]string, 0, len(batch))
-	if cleaned, _ := sanitizeCapabilityID(id); cleaned != "" {
-		candidates = append(candidates, cleaned)
-	}
-	candidates = append(candidates, batch...)
-	seen := make(map[string]struct{}, len(candidates))
-	out := candidates[:0]
-	for _, candidate := range candidates {
-		candidate, _ = sanitizeCapabilityID(candidate)
-		if candidate == "" {
-			continue
-		}
-		if _, ok := seen[candidate]; ok {
-			continue
-		}
-		seen[candidate] = struct{}{}
-		out = append(out, candidate)
-	}
-	return out
-}
-
-// declineResultText keeps the single-id wording byte-compatible with the
-// pre-batch tool result and summarizes batches compactly.
-func declineResultText(ids []string, reason string) string {
-	if len(ids) == 1 {
-		return fmt.Sprintf("declined capability %s: %s", ids[0], reason)
-	}
-	return fmt.Sprintf("declined %d capabilities (%s): %s", len(ids), strings.Join(ids, ", "), reason)
 }
 
 func (*UseCapabilityTool) ReadOnly() bool { return true }

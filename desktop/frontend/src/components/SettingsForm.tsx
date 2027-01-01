@@ -99,14 +99,34 @@ export function SettingsField({
   );
 }
 
+/** tl2563 二期（通道级补可达）：设置行提示是单行截断的「常显摘要 + 悬停全文」通道。
+ *  统一开启 Tooltip 的 dismissible：触屏点按与鼠标按下从「按下即隐藏」改为「按下固定/
+ *  再按收起」，鼠标可以移进全文卡阅读；全文的 DOM 文本本就完整（截断只是视觉省略），
+ *  读屏不受影响；触发器保持纯展示元素（不传 ariaLabel），不新增 Tab 站点。
+ *  外观零变化：仍是单行截断摘要，入口不是新增的，就是这条提示自己。 */
 function SettingsHint({ hint }: { hint: ReactNode }) {
   if (typeof hint === "string" || typeof hint === "number") {
     const label = String(hint);
     return (
-      <Tooltip label={label} fill block className="settings-field__hint-tooltip">
+      <Tooltip label={label} fill block dismissible className="settings-field__hint-tooltip">
         <span className="settings-field__hint-line">{label}</span>
       </Tooltip>
     );
   }
   return hint;
+}
+
+/** tl2563：标题旁的「查看说明」信息按钮。把长说明从常显文字收进按需详情：悬停
+ *  与键盘聚焦显示、鼠标移到说明上不消失、点击/触摸/Enter/空格固定（再按一次
+ *  收起）、Esc 收起并把焦点交还按钮。`name` 是按钮的可访问名称（读屏念的是
+ *  「查看 X 说明」而不是整段长文）；`children` 是说明正文。
+ *  风险、凭据、费用、删除后果、重启与错误类信息不走这里，保持常显。
+ *  图标用字符而不用 svg：本地服务页有两个既有测试用「页面里没有任何 svg」
+ *  代理「二维码未渲染」，换成 svg 图标会把它们打红，也会破坏这条页面不变量。 */
+export function SettingsInfoButton({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <Tooltip label={children} dismissible ariaLabel={name} className="settings-info-button">
+      <span className="settings-info-button__glyph" aria-hidden="true">i</span>
+    </Tooltip>
+  );
 }

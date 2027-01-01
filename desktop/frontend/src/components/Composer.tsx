@@ -11,7 +11,7 @@ import {
 } from "../lib/stopButton";
 import { pendingFollowups, confirmFollowup, followupNotSubmitted, followupSessionKey, type PendingFollowup } from "../lib/pendingFollowup";
 import { useAppNavigationStore } from "../store/appNavigation";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { reportBootComposer, type BootSurface } from "../lib/bootTimeline";
 import type { CSSProperties, ClipboardEvent, DragEvent, KeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { ArrowUp, ChevronsDown, ChevronsUp, Columns2, Brain, Check, Clock, CornerDownRight, Crop, Eye, FileText, Folder, FolderInput, FolderOpen, Lightbulb, List, MessageSquare, Plus, RefreshCw, Search, Shield, ShieldAlert, ShieldCheck, Smile, Square, Target, Trash2, Users, Wand2, X, Zap } from "lucide-react";
@@ -188,14 +188,6 @@ const COMPOSER_RUN_STRIP_RESERVED = 30;
 // tl1508：状态行截断版展开后的预留高度（主行 30 + 明细行 ~26）；resized 定高
 // 卡靠它把展开层一并算进卡片高度，展开不挤压输入区。
 const COMPOSER_RUN_STRIP_EXPANDED_RESERVED = 56;
-// tl1508b 修①：状态行单行/两行的实测判定基准。单行名义高 ≈ 30px
-// （COMPOSER_RUN_STRIP_RESERVED 同源：tl1522 后 CSS 实际 padding-top 2 + min-height 24
-// = 26，常量 30 仍留行高余量故不动）；
-// detail 层折到第二行后 ≈ 56px。实测 offsetHeight > 40（两值中点留裕量）即判定
-// 折行——与 meta 行折行判定同构（offsetHeight 实测，661px 教训：固定宽度阈值
-// 覆盖不了语言/字号/读数组合带来的内容宽差异）。jsdom offsetHeight 恒 0 → 判
-// 未折行（连同「展开即按折行预留」的悲观初值，jsdom 读数与首版逐字节一致）。
-const COMPOSER_RUN_STRIP_ONE_ROW_MAX_HEIGHT = 40;
 const COMPOSER_MAX_VIEWPORT_RATIO = 0.4;
 const COMPOSER_AUTO_RESERVED_HEIGHT = 58;
 // tl1508：meta 行（按钮行）折行判定与预留高度换算的实测基准。判定用实测
@@ -1171,8 +1163,12 @@ export function Composer({
         ? app.AttachmentDataURLForTab(tabId, path)
         : app.AttachmentDataURL(path), [channelMode, tabId]);
   const runtimeState = useRuntimeSession(tabId, inboxSessionPath);
+  // The host and the projection can observe the same turn at different times.
+  if (runtimeState.known && runtimeState.running) running = true;
+  const pendingKey = followupSessionKey(inboxSessionPath, inboxHostId, inboxWorkspace);
   const { stopTurn, stopView, stopRunning, stopKey, isStopSettling, beginStop } = useStopButton({
-    target: tabId || draftKey, turnId, running, turnDoneAt, lastTurnDoneAt, stopLevel, stopDeadlineUnix, unconfirmedAfterMs: unconfirmedEnvelopeMs,
+    target: JSON.stringify([tabId, pendingKey || draftKey]), turnId, running, turnDoneAt, lastTurnDoneAt,
+    stopLevel, stopDeadlineUnix, unconfirmedAfterMs: unconfirmedEnvelopeMs,
   });
   // tl1420 档位显形 → tl1847 去文字 → tl2567 停止简化: the button carries
   // NO text — the states separate by color/animation alone (停止中琥珀 /
@@ -1181,7 +1177,7 @@ export function Composer({
   // full state text so screen readers are unaffected by the de-texting.
   const stopTier = stopButtonTier(stopView.phase);
   const stopLabelSpec = stopButtonLabelSpec(stopView.phase);
-  const stopButtonLabel = t(stopLabelSpec.key);
+  const stopButtonLabel = t(stopView.phase === "idle" ? "composer.stop" : stopLabelSpec.key);
   // tl1847: native hover title — state-matched hint copy (unknown degraded
   // state overrides with the state-unknown text, mirroring aria/tooltip).
   const stopTitle = runtimeState.unknown && stopView.phase !== "settled"
@@ -1211,15 +1207,15 @@ export function Composer({
     );
   };
   const finishing = runtimeState.finishing;
-  // 任务1015：投影以并集（OR）并入 running——宿主传入的 running 可能不含投
-  // 影事实（inbox 表面/收尾窗），投影说在跑就是在跑；但不再单独覆盖（旧
-  // `?? running` 会把 useController 的并集结果压回纯投影，重现闪断）。
-  if (runtimeState.known && runtimeState.running) running = true;
+  const turnUnconfirmed = runtimeState.unknown || stopView.phase === "unconfirmed";
+  const draftWait = turnUnconfirmed ? t("composer.draftUnconfirmed")
+    : stopRunning || turnRuntimeState === "stopping" || runtimeState.kind === "cancelling" || (running && isStopSettling())
+      ? t("composer.draftStopping") : undefined;
   if (runtimeState.unknown) disabled = true;
-  const pendingKey = followupSessionKey(inboxSessionPath, inboxHostId, inboxWorkspace);
-  const pendingKeyRef = useRef(pendingKey);
-  pendingKeyRef.current = pendingKey;
+  const activeTargetRef = useRef({ pendingKey, tabId });
+  activeTargetRef.current = { pendingKey, tabId };
   const pendingFollowup = useSyncExternalStore(pendingFollowups.subscribe, () => pendingFollowups.get(pendingKey));
+  const receiptUnavailable = pendingFollowup && (!pendingFollowup.target || typeof app.LookupInboxFollowupForTarget !== "function");
   const inboxSessionKey = inboxScopeKey(inboxSessionPath, workspaceScopeKey);
   const now = useTick(running);
   const [text, setText] = useState("");
@@ -1360,10 +1356,8 @@ export function Composer({
   // 水合），刷新/重开保持用户选择；组件不再持有本地 useState。
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const runStripExpanded = useComposerRunStripExpanded();
-  // tl1508b 修①：detail 层与主行是否同排一行（实测 offsetHeight ≤ 单行上限）。
-  // 悲观初值 false＝先按「折两行」预留（宁多勿少：预留不足会让 textarea 压过
-  // 分割线——tl1333 机制；预留偏多只是留白），测量立刻修正，宽态仅首帧过备。
-  const [runStripInline, setRunStripInline] = useState(false);
+  const runDetailId = useId();
+  const [runStripHeight, setRunStripHeight] = useState(0);
   const [intentMenuOpen, setIntentMenuOpen] = useState(false);
   const [intentMenuClosing, setIntentMenuClosing] = useState(false);
   const [contentMenuOpen, setContentMenuOpen] = useState(false);
@@ -2238,10 +2232,10 @@ export function Composer({
   useEffect(() => {
     // Never auto-send guidance while a decision surface owns the footer —
     // the draft must stay intact until the user finishes the decision.
-    if (guidanceDraftKey !== draftKey || running || submitDisabled || suspendedByDecision) return;
+    if (guidanceDraftKey !== draftKey || running || draftWait || submitDisabled || suspendedByDecision) return;
     const next = pendingGuidance[0];
     if (next?.id.startsWith("local-")) void sendQueuedGuidance(next, draftKey);
-  }, [draftKey, guidanceDraftKey, guidanceRetryNonce, running, submitDisabled, pendingGuidance, suspendedByDecision]);
+  }, [draftKey, guidanceDraftKey, guidanceRetryNonce, running, draftWait, submitDisabled, pendingGuidance, suspendedByDecision]);
 
   useEffect(() => {
     if (guidanceExpanded && pendingGuidance.length <= 2) setGuidanceExpanded(false);
@@ -3377,7 +3371,7 @@ export function Composer({
     // 并登记代次守卫指纹。必须在本函数任何 await 与分支（含 pendingFollowups
     // 确认分支）之前捕获：此刻内存即提交内容。
     const submittedPersistedDraft = draftToPersistedComposerDraft(snapshotComposerDraft());
-    const ownsDraft = () => activeDraftKeyRef.current !== submitDraftKey || pendingKeyRef.current === submitPendingKey;
+    const ownsDraft = () => activeDraftKeyRef.current !== submitDraftKey || activeTargetRef.current.pendingKey === submitPendingKey;
     if (draftIsSubmitting(submitDraftKey)) {
       // tl1162：受理慢（runtime 重建窗口可达数十秒）时 submitting latch 挂着，
       // Enter 重发此前在这里被静默吞掉——用户看到的是「发了没反应」。改发一条
@@ -3386,7 +3380,12 @@ export function Composer({
       return;
     }
     const unresolved = pendingFollowups.get(submitPendingKey);
+    if (pendingFollowup !== unresolved) return;
     if (unresolved) {
+      if (receiptUnavailable) {
+        showToast(t("composer.receiptUnavailable"), "warn");
+        return;
+      }
       updateSubmittingForDraft(submitDraftKey, true);
       try {
         await confirmFollowup(app, unresolved);
@@ -3398,6 +3397,10 @@ export function Composer({
       } finally {
         updateSubmittingForDraft(submitDraftKey, false);
       }
+      return;
+    }
+    if (draftWait || (running && isStopSettling())) {
+      showToast(draftWait || t("composer.draftStopping"), "info");
       return;
     }
     if (disabled || (!running && submitDisabled) || readOnly) {
@@ -3568,29 +3571,27 @@ export function Composer({
             const receipt = finishing
               ? target && app.EnqueueInboxFollowupForTarget
                 ? await app.EnqueueInboxFollowupForTarget(target, guidanceText, guidanceSubmitText, structured?.invocations ?? [], request.key)
-                : await enqueueInboxGuidance(app, submitTabId || "", guidanceText, guidanceSubmitText, structured, { idempotency: request.key })
-              : await enqueueInboxGuidanceForActiveTurn(app, submitTabId || "", guidanceText, guidanceSubmitText, structured, turnId);
+                : await enqueueInboxGuidance(app, submitTabId || "", guidanceText, guidanceSubmitText, structured, { idempotency: request.key, turnKey: stopKey })
+              : await enqueueInboxGuidanceForActiveTurn(app, submitTabId || "", guidanceText, guidanceSubmitText, structured, turnId, stopKey);
             if (receipt?.error) throw new Error(receipt.error);
-            // Task 51 UI-2: a short-window duplicate already has a durable item
-            // (or the first attempt is still in flight). Treat it as success
-            // without appending a second pending-guidance row.
+            // An in-flight duplicate is not evidence of durable admission.
             const duplicate = Boolean((receipt as { duplicate?: boolean } | undefined)?.duplicate);
-            if (!duplicate && !receipt?.itemId) throw new Error("Follow-up receipt unconfirmed");
-            const itemId = receipt?.itemId;
-            const consumedBeforeReceipt = itemId ? (receiptTracker?.takeConsumed(submitDraftKey, itemId) ?? false) : true;
+            if (!receipt?.itemId) throw new Error("Follow-up receipt unconfirmed");
+            const itemId = receipt.itemId;
+            const consumedBeforeReceipt = receiptTracker?.takeConsumed(submitDraftKey, itemId) ?? false;
             // Task 258: an Enter-queued follow-up renders as a transcript
             // bubble, not a shelf row — the shelf is for messages still
             // waiting on the user. Two exceptions keep their row: the
             // finishing-window request (not durable until the turn closes)
             // and a paused queue (needs the user's intervention to move).
             const rowStaysVisible = finishing || Boolean(receipt.paused);
-            if (itemId && !rowStaysVisible) {
+            if (!duplicate && !rowStaysVisible) {
               submittedGuidanceIdsRef.current.add(itemId);
               // 任务998：receipt 时刻即入队时刻——气泡时间戳用提交瞬间，不等
               // 快照回读。
               onQueueGuidanceBubble?.(guidanceText, itemId, Date.now());
             }
-            if (!consumedBeforeReceipt && itemId && rowStaysVisible) {
+            if (!duplicate && !consumedBeforeReceipt && rowStaysVisible) {
               updatePendingGuidanceForDraft(submitDraftKey, (items) => {
                 const next = items.map((item) => receipt.paused ? { ...item, paused: true } : item);
                 if (next.some((item) => item.id === itemId)) return next;
@@ -4915,7 +4916,9 @@ export function Composer({
     if (finishing || (!runtimeState.unknown && runtimeState.cancellable === false && !running)) return;
     const targetDraftKey = activeDraftKeyRef.current;
     if (isStopSettling()) return;
-    const finishStop = beginStop();
+    const request = beginStop();
+    const ownsStop = () => request.isCurrent() && (targetDraftKey !== activeDraftKeyRef.current ||
+      (pendingKey === activeTargetRef.current.pendingKey && tabId === activeTargetRef.current.tabId));
     const ownedGuidance = pendingGuidanceRef.current.filter((item) => item.id.startsWith("local-") || item.source === "desktop");
     const durableItemIDs = ownedGuidance
       .map((item) => item.id)
@@ -4949,6 +4952,7 @@ export function Composer({
         }),
       ]);
       clearTimeout(deliveryTimer);
+      if (!ownsStop()) return;
       if (deliveryFailed || outcome.failed) {
         showToast(outcome.error || t("composer.stopDeliveryFailed"), "warn", { durationMs: 8000 });
       }
@@ -4979,6 +4983,7 @@ export function Composer({
           }),
         )
       ).filter((part) => part.trim() !== "");
+      if (!ownsStop()) return;
       const restoredIDs = new Set(restorable.map((item) => item.id));
       if (restoredIDs.size > 0) {
         updatePendingGuidanceForDraft(targetDraftKey, (items) => items.filter((item) => !restoredIDs.has(item.id)));
@@ -4990,11 +4995,11 @@ export function Composer({
       const nextText = [outcome.restoredText, currentDraft, ...queued]
         .filter((part): part is string => Boolean(part?.trim()))
         .join("\n");
-      if (nextText) setTextForDraft(targetDraftKey, nextText);
+      if (nextText && nextText !== draftText) setTextForDraft(targetDraftKey, nextText);
       if (targetDraftKey === activeDraftKeyRef.current && restorable.length > 0) setGuidanceExpanded(false);
     } finally {
       clearTimeout(deliveryTimer);
-      finishStop();
+      request.finish();
     }
   };
 
@@ -5220,17 +5225,11 @@ export function Composer({
     setMetaTworow((prev) => (prev === wrapped ? prev : wrapped));
   }, []);
 
-  // tl1508b 修①：状态行 detail 同排/折行实测（与 measureComposerMetaWrap 同构；
-  // 须先于上方共用 rAF 重测 effect 声明——该 effect 的依赖数组在渲染期取值）。
-  // strip 是条件渲染元素，观察者 effect 以 showRunStrip 为键挂载（下方）。
+  // Read the full strip, including wrapped diagnostics at large text sizes.
   const composerRunStripRef = useRef<HTMLDivElement | null>(null);
-  const measureRunStripInline = useCallback(() => {
+  const measureRunStrip = useCallback(() => {
     const strip = composerRunStripRef.current;
-    if (!strip) return;
-    // offsetHeight > 0 守卫：jsdom 恒 0 → 判未同排（保持悲观预留），真实浏览器
-    // 单行实测 ≈30px ≤ 40 上限 → 同排一行；折行 ≈56px > 40 → 第二行。
-    const inline = strip.offsetHeight > 0 && strip.offsetHeight <= COMPOSER_RUN_STRIP_ONE_ROW_MAX_HEIGHT;
-    setRunStripInline((prev) => (prev === inline ? prev : inline));
+    if (strip) setRunStripHeight(strip.offsetHeight);
   }, []);
 
   useLayoutEffect(() => {
@@ -5246,7 +5245,7 @@ export function Composer({
         measureTextareaAutoHeight();
         measureComposerMetaWrap();
         // tl1508b 修①：窗口宽度变化（不经卡片观察者的路径）也重测状态行同排形态。
-        measureRunStripInline();
+        measureRunStrip();
       });
     };
     window.addEventListener("resize", update);
@@ -5305,7 +5304,7 @@ export function Composer({
       contextObserver?.disconnect();
       sizeObserver?.disconnect();
     };
-  }, [composerHeight, measureTextareaAutoHeight, measureComposerMetaWrap, measureRunStripInline, hasContextArea]);
+  }, [composerHeight, measureTextareaAutoHeight, measureComposerMetaWrap, measureRunStrip, hasContextArea]);
 
   const saveComposerHeight = (height: number) => {
     saveLayoutSize("composerHeight", height, clampComposerHeight);
@@ -5994,7 +5993,7 @@ export function Composer({
       }
       if (enterAction === "send") {
         e.preventDefault();
-        submit();
+        if (!e.repeat) void submit();
         return;
       }
       if (enterAction !== "newline-native") {
@@ -6007,7 +6006,7 @@ export function Composer({
     // restores the text if the server hadn't replied yet.
     if (composerEscapeAction(e.nativeEvent, running, composing) === "cancel") {
       e.preventDefault();
-      void handleCancel();
+      if (!e.repeat) void handleCancel();
     }
 
     // Browser undo owns ordinary DOM edits, while programmatic composer edits
@@ -6135,20 +6134,23 @@ export function Composer({
   // readings into the context-ring popover, leaving the composer without any
   // throughput readout (user-reported regression). Following upstream
   // 196dd3bae, the running strip returns and renders the readings inline.
-  const showRunStrip = Boolean((running && !suspendedByDecision) || retry || connecting || waitingPrompt || finishing || runtimeState.unknown || runtimeState.kind === "background_job" || runtimeState.kind === "cancelling");
-  // tl1508b 修①：撤掉首版「状态行不在场即收起展开层」的自动归位——展开/折叠
-  // 现在是持久化用户偏好，跨轮次/跨会话保持正是本修的验收语义；下一轮状态行
-  // 按用户上次选择呈现，不再被强制折回。观察者只挂在场时的 strip 上（条件渲染
-  // 元素，effect 以 showRunStrip/runStripExpanded 为键重挂；RO 初次 observe 即
-  // 回调当前尺寸，开合切换与轮次起落都会重测一次）。
-  useEffect(() => {
+  const readStatusText = readStatusLabel(readStatuses, t);
+  const showRunStrip = Boolean(
+    (running && !suspendedByDecision) || retry || connecting || waitingPrompt || finishing || runtimeState.unknown ||
+    runtimeState.kind === "background_job" || runtimeState.kind === "cancelling" || turnRuntimeState === "stopping" || readStatusText
+  );
+  useLayoutEffect(() => {
     const strip = composerRunStripRef.current;
-    if (!strip || typeof ResizeObserver !== "function") return;
-    const observer = new ResizeObserver(() => measureRunStripInline());
+    if (!strip) return;
+    measureRunStrip();
+    if (typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(measureRunStrip);
     observer.observe(strip);
-    measureRunStripInline();
     return () => observer.disconnect();
-  }, [showRunStrip, runStripExpanded, measureRunStripInline]);
+  }, [showRunStrip, runStripExpanded, measureRunStrip]);
+  const stripReservation = runStripHeight > 0
+    ? Math.max(COMPOSER_RUN_STRIP_RESERVED, runStripHeight)
+    : runStripExpanded ? COMPOSER_RUN_STRIP_EXPANDED_RESERVED : COMPOSER_RUN_STRIP_RESERVED;
   const effectiveComposerHeight = composerHeight === null
     ? null
     : resolveComposerContentSizing({
@@ -6166,11 +6168,7 @@ export function Composer({
     ? undefined
     : ({
         "--composer-height": `${effectiveComposerHeight}px`,
-        // tl1508：状态行截断版展开层也占卡高。tl1508b 修①：预留随「实测是否
-        // 折两行」走——展开且宽（detail 同排一行）只按单行 30 预留（不再多让
-        // 26px 空档）；展开且窄（detail 折到第二行）按 56 预留。测量落地前的
-        // 悲观值=按折两行预留（宁多勿少，预留不足=tl1333 的压线机制）。
-        "--composer-run-strip-reserved": `${showRunStrip ? (runStripExpanded && !runStripInline ? COMPOSER_RUN_STRIP_EXPANDED_RESERVED : COMPOSER_RUN_STRIP_RESERVED) : 0}px`,
+        "--composer-run-strip-reserved": `${showRunStrip ? stripReservation : 0}px`,
       } as CSSProperties);
   const textareaStyle = !composerResizing && textareaAutoHeight !== null
     ? ({ height: `${textareaAutoHeight}px`, overflowY: textareaAutoOverflow ? "auto" : "hidden" } as CSSProperties)
@@ -6360,7 +6358,6 @@ export function Composer({
     () => liveStore?.getModelActiveAt?.(tabId),
   );
   const turnPhaseLabel = turnPhaseStatusLabel(turnPhase, t);
-  const readStatusText = readStatusLabel(readStatuses, t);
   // 任务1015：排队态（queued_followup）与 running 可区分——run strip 与
   // placeholder 呈现排队文案，停止按钮/steer 形态保持（turn 真在跑）。
   const queuedFollowup = turnRuntimeState === "queued_followup";
@@ -6373,31 +6370,29 @@ export function Composer({
   // FIRST — retry visibility must not be short-circuited by runtimeState
   // unknown/finishing/cancelling (the "worked N minutes with no explanation"
   // incident). A runtime label only speaks when no network-retry face is live.
+  // The local stop intent precedes the throttled runtime projection.
   const runStateText = connecting
     ? t("status.connectingAttempt", { attempt: connecting.attempt })
     : retry
       ? recoveryStatusText(t, retry, now)
-      // tl2177 停止即时反馈: the runtime projection rides the throttled
-      // snapshot channel, so a stop press could hold for seconds (incident:
-      // held_for=1.614s, zero strip feedback) before kind flipped to
-      // "cancelling". stopRunning is the LOCAL zero-latency signal — the click
-      // itself (stopInitiatedAt) or an escalation level — and it falls back
-      // off on its own the moment running clears.
-      : runtimeState.unknown ? t("runtime.unknown") : finishing ? t("runtime.finishing") : runtimeState.kind === "cancelling" || stopRunning ? t("status.jobStopping") : runtimeState.kind === "background_job" ? t("runtime.background", { count: runtimeState.state?.backgroundJobs ?? 0 })
-    : waitingPrompt === "approval"
-      ? t("composer.runWaitingApproval", { tool: pendingApprovalLabel ?? "" })
-      : waitingPrompt === "ask"
-        ? t("composer.runWaitingAsk")
-          : queuedFollowup
-            ? t("composer.queuedStrip")
-            : running && !suspendedByDecision
-              ? [currentToolLabel ? t("composer.executingTool", { tool: currentToolLabel }) : turnPhaseLabel, lastTurnEventAt ? (heartbeatSeconds != null ? t("composer.lastEventAgo", { n: formatRelativeAgeLabel(heartbeatSeconds, t) }) : "—") : ""].filter(Boolean).join(" · ")
-              : null;
-  // tl2585: match the visible label. A read takes precedence over the runtime
-  // projection, and a fresh connection must not inherit a stale retry warning.
+      : runtimeState.unknown ? t("runtime.unknown")
+        : finishing ? t("runtime.finishing")
+          : runtimeState.kind === "cancelling" || stopRunning || turnRuntimeState === "stopping" ? t("status.jobStopping")
+            : runtimeState.kind === "background_job" ? t("runtime.background", { count: runtimeState.state?.backgroundJobs ?? 0 })
+              : waitingPrompt === "approval" ? t("composer.runWaitingApproval", { tool: pendingApprovalLabel ?? "" })
+                : waitingPrompt === "ask" ? t("composer.runWaitingAsk")
+                  : queuedFollowup ? t("composer.queuedStrip") : null;
+  const runLabel = readStatusText || runStateText || (running && !suspendedByDecision
+    ? (currentToolLabel ? t("composer.executingTool", { tool: currentToolLabel }) : turnPhaseLabel)
+    : null);
+  // Only the visible row ticks. The live region follows state transitions.
+  const lastActivity = !runStateText && !readStatusText && running && lastTurnEventAt
+    ? (heartbeatSeconds != null ? t("composer.lastEventAgo", { n: formatRelativeAgeLabel(heartbeatSeconds, t) }) : "—")
+    : null;
+  const announcement = !readStatusText && !connecting && retry ? recoveryStatusText(t, retry) : runLabel;
   const runStripWarning = readStatusText
     ? Object.values(readStatuses ?? {}).some((status) => status.active && isPausedRead(status))
-    : !connecting && Boolean(retry || runtimeState.unknown || (!finishing && (runtimeState.kind === "cancelling" || stopRunning)));
+    : !connecting && Boolean(retry || runtimeState.unknown || (!finishing && (runtimeState.kind === "cancelling" || stopRunning || turnRuntimeState === "stopping")));
   const runMetrics = turnStartAt && (running || turnDoneAt)
     ? (() => {
         const metricsNow = turnDoneAt || now;
@@ -6431,8 +6426,10 @@ export function Composer({
     : null;
   const submitEmpty = !text.trim() && attachments.length === 0 && workspaceRefs.length === 0 &&
     !invocations.some((invocation) => invocation.command.kind === "skill");
-  const submitGate = pendingPaste > 0 || disabled || (!running && submitDisabled) || readOnly;
-  const submitBlocked = submitting || (!pendingFollowup && (submitGate || (submitEmpty && !(goalModeOn && !activeGoal))));
+  const receipt = guidanceCompose ? undefined : pendingFollowup;
+  const waiting = receipt || guidanceCompose ? undefined : draftWait;
+  const submitGate = pendingPaste > 0 || disabled || (!running && submitDisabled) || readOnly || Boolean(waiting);
+  const submitBlocked = submitting || (receipt ? Boolean(receiptUnavailable) : submitGate || (submitEmpty && !(goalModeOn && !activeGoal)));
   const plainSend = !running && !submitting && !pendingFollowup && !guidanceCompose && !submitGate;
   useLayoutEffect(() => {
     reportBootComposer(bootSurface, !composerInputDisabled && !suspendedByDecision,
@@ -6442,16 +6439,24 @@ export function Composer({
   // is refused while a turn runs too, and staying silent there reads as "sending is not
   // supported" (reported 2026-09-15). Read-only wins because it explains the tab, not
   // the moment.
-  const submitUnavailableHint = readOnly
+  const submitUnavailableHint = receipt ? undefined : readOnly
     ? (readOnlyNotice || t("composer.readOnlyChannel"))
     : !running && submitDisabled
       ? submitDisabledReason
       : undefined;
-  const submitTooltip = pendingFollowup ? t("runtime.checkReceipt") : running
-    ? t("composer.queueGuidance", { combo: sendComboLabel })
-    : t("composer.send", { combo: sendComboLabel });
+  const submitLabel = guidanceCompose ? t("common.save")
+    : receipt ? t("runtime.checkReceipt")
+    : waiting ? t(turnUnconfirmed ? "composer.waitForConfirmation" : "composer.waitForStop")
+    : t(running ? "composer.queueGuidance" : "composer.send");
+  const submitTooltip = submitUnavailableHint || waiting || (receipt && receiptUnavailable
+    ? t("composer.receiptUnavailable") : t("composer.actionShortcut", { action: submitLabel, combo: sendComboLabel }));
+  const previousInterrupted = !running && runtimeState.known &&
+    (runtimeState.state?.turnStatus === "interrupted" || runtimeState.state?.turnStatus === "recovery_required");
+  const submitStatus = receipt ? [draftWait, t(receiptUnavailable ? "composer.receiptUnavailable" : "composer.receiptOnly")].filter(Boolean).join(" ")
+    : waiting || (previousInterrupted && !guidanceCompose && !submitGate ? t("composer.previousInterrupted") : undefined);
   const composerPlaceholder = readOnly
     ? (readOnlyNotice || t("composer.readOnlyChannel"))
+    : waiting || receipt ? submitLabel
     : disabled
       ? t("common.loading")
       : queuedFollowup
@@ -6463,14 +6468,7 @@ export function Composer({
             : planModeOn
               ? t("composer.planInputPlaceholder")
               : t("composer.placeholder");
-  // tl1508 修②：状态行截断版——主行只留状态词+最后事件；时长/tokens/速率
-  // （runMetrics）与工具/文件/检索汇总（任务1082 tally）收进「⋯ N」展开层。
-  // N = 展开层里的字段数（metrics 1-3 项 + tally 3 项），与 demo 定稿「⋯ 6」
-  // 同口径；零明细（纯对话短轮）不渲染入口。
-  const runStripDetailCount = (runMetrics && (runMetrics.tps || runMetrics.tokens)
-    ? 1 + (runMetrics.tokens ? 1 : 0) + (runMetrics.tps ? 1 : 0)
-    : 0)
-    + (runTallyLabel ? 3 : 0);
+  const hasRunDetails = Boolean(runMetrics?.tps || runMetrics?.tokens || runTallyLabel);
   const composerMetaClass = [
     "composer-meta composer-meta--unified",
     hasEffort ? "composer-meta--has-effort" : "composer-meta--no-effort",
@@ -7271,6 +7269,7 @@ export function Composer({
         <span className="composer-guidance-item__text" title={pendingFollowup.display}>{pendingFollowup.display}</span>
         <span className="composer-guidance-item__unconfirmed">{t("runtime.unconfirmed")}</span>
       </div>}
+      {submitStatus && <div className="composer-submit-status" role="status">{submitStatus}</div>}
       <div
         className={`composer-card${composerHeight !== null || composerResizing ? " composer-card--resized" : ""}${composerAutoExpanded ? " composer-card--autosized" : ""}${composerAutoOverflow ? " composer-card--auto-overflow" : ""}${composerResizing ? " composer-card--resizing" : ""}${running && !finishing && !runtimeState.unknown ? (waitingPrompt ? " composer-card--waiting" : " composer-card--running") : ""}`}
         // tl2409（R2）：会话分组指针手势的落点判定标记——松手命中本标记的
@@ -7296,42 +7295,27 @@ export function Composer({
           onKeyDown={onComposerResizeKeyDown}
           onDoubleClick={resetComposerHeight}
         />
-        {(readStatusText || (showRunStrip && runStateText)) && (
+        {showRunStrip && runLabel && (
           <div ref={composerRunStripRef} className={`composer-run-strip${waitingPrompt ? " composer-run-strip--waiting" : ""}`}
             data-warning={runStripWarning || undefined}>
-            {!finishing && !runtimeState.unknown && <span className="composer-run-strip__dot" aria-hidden="true" />}
-            <span className="composer-run-strip__text">{readStatusText || runStateText}</span>
-            {/* tl1508b 修①：状态行折叠版迭代——「⋯ N」开合是持久化用户偏好
-                （localStorage 单键，刷新/重开保持）；展开层不再强制独占第二行，
-                CSS 侧 flex-basis 100% 改为可同排 flex 项：宽态（实测 offsetHeight
-                ≤ 单行上限）读数与主行同排一行，真窄才整块折到第二行，resized
-                定高卡的层高差由 --composer-run-strip-reserved 按实测抬升吸收。
-                环弹层（ContextWindowRing popover）对已结束轮的读数链路不变。 */}
-            {runStripDetailCount > 0 && (
-              <button
-                type="button"
-                className="composer-run-strip__more"
-                aria-expanded={runStripExpanded}
-                aria-label={t("composer.runStripDetails")}
-                title={t("composer.runStripDetails")}
-                onClick={() => {
-                  // tl1508b 修①：折叠→展开瞬间先把实测态归位悲观（按折两行预留）
-                  // ——上一轮折态测得的「同排」对展开态不再可信；窄态展开不出现
-                  // 「预留不足一帧压线」（tl1333 机制），宽态多让的一帧留白由
-                  // 观察者重测立即修正。展开→折叠方向无需处理（预留恒单行值）。
-                  if (!runStripExpanded) setRunStripInline(false);
-                  setComposerRunStripExpanded(!runStripExpanded);
-                }}
-              >
-                {/* tl2436：「⋯ 6」裸计数入口不明——可见文本明确为「⋯ 运行详情」
-                    （三语键 composer.runStripDetails 既有，aria-label/title 同源）。
-                    runStripDetailCount 仍作为「有无明细可展开」的门槛（零明细
-                    纯对话轮不渲染入口），计数本身不再上屏。展开/折叠记忆
-                    （tl1508b localStorage 单键）不变。 */}
-                ⋯ {t("composer.runStripDetails")}
-              </button>
-            )}
-            <div className="composer-run-strip__detail" hidden={!runStripExpanded}>
+            <div className="composer-run-strip__main">
+              {!finishing && !runtimeState.unknown && <span className="composer-run-strip__dot" aria-hidden="true" />}
+              <span className="composer-run-strip__text">{runLabel}{lastActivity && ` · ${lastActivity}`}</span>
+              {hasRunDetails && (
+                <button
+                  type="button"
+                  className="composer-run-strip__more"
+                  aria-expanded={runStripExpanded}
+                  aria-controls={runDetailId}
+                  aria-label={t("composer.runStripDetails")}
+                  title={t("composer.runStripDetails")}
+                  onClick={() => setComposerRunStripExpanded(!runStripExpanded)}
+                >
+                  ⋯ {t("composer.runStripDetails")}
+                </button>
+              )}
+            </div>
+            <div id={runDetailId} className="composer-run-strip__detail" hidden={!runStripExpanded || !hasRunDetails}>
               {runMetrics && (runMetrics.tps || runMetrics.tokens) && <span className="composer-run-strip__metrics" title={t("composer.runStripEstimateHint")}>{`${runMetrics.elapsed}${runMetrics.tokens ? ` · ${runMetrics.tokens}` : ""}${runMetrics.tps ? ` · ${runMetrics.tps}` : ""}`}</span>}
               {/* 任务 1082：本轮工具/文件/检索汇总。零工具轮（纯对话）
                   runTallyLabel 为 null，整段不渲染。tl1508：移入展开层后是该
@@ -7342,7 +7326,7 @@ export function Composer({
             </div>
           </div>
         )}
-        <span className="sr-only" role="status">{readStatusText || runStateText}</span>
+        <span className="sr-only" role="status">{announcement}</span>
         <div
           className={`composer${invocations.length > 0 ? " composer--has-invocation" : ""}${dragOver ? " composer--dragover" : ""}${disabled || readOnly ? " composer--disabled" : ""}${shellModeActive ? " composer--shell" : ""}`}
           onDrop={onDrop}
@@ -8031,7 +8015,7 @@ export function Composer({
                   定向 InterruptTurn/CancelStop）——后端对同一回合只发一次
                   取消，重复点击/跨端重复投递/超时重试返回同一处理状态，
                   不再逐级升级，超时由执行器单一期限自动收尾。 */}
-              {(running && !finishing) || stopView.phase === "settled" ? (
+              {(running && !finishing) || (stopView.phase === "settled" && !runtimeState.unknown) ? (
                 <Tooltip label={runtimeState.unknown && stopView.phase !== "settled" ? t("composer.stopUnknownState") : stopHoverCard(stopView.phase)}>
                   <button key={stopKey}
                     className={`composer__btn composer__btn--stop${stopTier ? ` composer__btn--stop-${stopTier}` : ""}`}
@@ -8051,14 +8035,18 @@ export function Composer({
                   </button>
                 </Tooltip>
               ) : null}
-              <Tooltip label={submitUnavailableHint || submitTooltip}>
+              <Tooltip key={receipt?.key} label={submitTooltip} className="composer-submit-trigger">
                 <button
+                  type="button"
                   className={`composer__btn composer__btn--send${running ? " composer__btn--steer" : ""}`}
-                  onClick={submit}
+                  onClick={(e) => { if (e.detail <= 1) void submit(); }}
                   disabled={submitBlocked}
-                  aria-label={submitTooltip}
+                  aria-label={submitLabel}
+                  aria-description={submitTooltip}
+                  aria-busy={submitting}
                 >
-                  {pendingFollowup ? <Search size={16} /> : running ? <CornerDownRight size={16} /> : <ArrowUp size={16} />}
+                  {!waiting && !guidanceCompose && (receipt ? <Search size={16} /> : running ? <CornerDownRight size={16} /> : <ArrowUp size={16} />)}
+                  {submitLabel}
                 </button>
               </Tooltip>
               {submitUnavailableHint && <span className="composer-toolbar-send__hint">{submitUnavailableHint}</span>}

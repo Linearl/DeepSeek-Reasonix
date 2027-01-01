@@ -15,6 +15,7 @@ import (
 // ceilings, not grants. Profile names resolve at call time and must never enter
 // tool schemas or the parent system prompt (prompt-cache stability).
 type ProfileDefinition struct {
+	SkillOrigin  skill.UsageOrigin `json:"-"` // bound by the live skill store only
 	Name         string
 	Body         string
 	AllowedTools []string
@@ -77,6 +78,7 @@ type TaskSpec struct {
 // provider runtime it thinks with. Fields here follow from the worker chosen,
 // not from what this particular call asks for.
 type WorkerSpec struct {
+	SkillOrigin skill.UsageOrigin `json:"-"`
 	// Kind is the transcript kind: "task", "skill", or "fleet".
 	Kind string
 	// Name is the transcript / display name (profile name or "task").

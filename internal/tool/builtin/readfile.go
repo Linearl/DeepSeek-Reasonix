@@ -174,16 +174,11 @@ func (r readFile) ObserveModelText(args json.RawMessage, output string) (tool.Mo
 	if !ok {
 		return tool.ModelTextObservation{}, false
 	}
-	hashes := make([]string, len(window.Lines))
-	for i, line := range window.Lines {
-		sum := sha256.Sum256([]byte(line))
-		hashes[i] = hex.EncodeToString(sum[:])
-	}
 	rp := sanitizeReadPath(r.workDir, p.Path, r.paths)
 	return tool.ModelTextObservation{
 		Path:       rp.Path,
 		StartLine:  window.StartLine,
-		LineHashes: hashes,
+		LineHashes: tool.LineHashes(window.Lines),
 		Version:    tool.WindowDigest(rp.Path, window),
 	}, true
 }

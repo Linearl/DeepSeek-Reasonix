@@ -34,6 +34,7 @@ func (a *Agent) emitBatchToolResult(c provider.ToolCall, o toolOutcome, duration
 		DurationMs:   duration,
 		Execution:    toEventShellExecution(o.execution, duration),
 	}
+	tr.HeartbeatReceipt = o.heartbeatReceipt.Confirmed(c.ID, c.Name, tr.RunState)
 	applySafetyMeta(&tr, c.Name)
 	if o.diagnostic != nil {
 		tr.Diagnostic, _ = json.Marshal(o.diagnostic)
@@ -157,6 +158,7 @@ func (a *Agent) storeBatchToolResult(ctx context.Context, call provider.ToolCall
 		a.svc.sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelInfo, Text: truncNotice})
 	}
 	msg := provider.Message{Role: provider.RoleTool, Content: visible, Images: o.images, VisionSummary: o.visionSummary, ToolCallID: call.ID, Name: call.Name, ToolRunState: state, ToolExecution: toProviderToolExecution(o.execution)}
+	msg.HeartbeatReceipt = o.heartbeatReceipt.Confirmed(call.ID, call.Name, state)
 	// 执行层未留原件时（不走 boundProviderVisibleResult 的直通路径），封顶在
 	// 历史里截掉的部分以 RawContent 本地留存——provider 边界会剥掉它，只有
 	// 本地翻页（session:tool_result）读得到。

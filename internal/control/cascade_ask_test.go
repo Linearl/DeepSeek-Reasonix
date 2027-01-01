@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"reasonix/internal/agent"
@@ -37,9 +38,11 @@ func enableCascadeApproval(t *testing.T) {
 	if err := cfg.SaveTo(filepath.Join(home, "config.toml")); err != nil {
 		t.Fatalf("save isolated config: %v", err)
 	}
+	start := time.Now()
 	if !config.CascadeApprovalLive() {
 		t.Fatal("cascade approval switch did not take effect in the isolated home")
 	}
+	t.Logf("isolated live cascade switch read: %v", time.Since(start))
 }
 
 type cascadeStubAsker struct {
@@ -62,6 +65,13 @@ func (s *cascadeStubAsker) Ask(ctx context.Context, questions []event.AskQuestio
 // fixtures used to get implicitly from the ambient switch alone.
 func cascadeStubSource() *CascadeSource {
 	return &CascadeSource{Contact: "src-contact", AskResponder: true, Liveness: true}
+}
+
+func delegatedApprovalContext(ctx context.Context, c *Controller, source string) context.Context {
+	c.onCascadeSourceCapability = func(contact string) *CascadeSource {
+		return &CascadeSource{Contact: contact, AskResponder: true, Liveness: true}
+	}
+	return context.WithValue(ctx, approvalSourceKey{c, c.SessionPath()}, approvalSource{contact: source, messageID: "test-message"})
 }
 
 func cascadeAskFixture(t *testing.T, stub *cascadeStubAsker) *Controller {
@@ -162,23 +172,40 @@ func TestCascadeDelegateAnswersForTheChild(t *testing.T) {
 	}
 }
 
-// An unattended (or wedged) source must not freeze the child: the delegate
-// wait is bounded by the parent ctx deadline, the failure falls back to the
-// local prompt, and the local prompt is itself bounded by ApprovalTimeout —
-// the run ends with an error instead of hanging forever (the 264 stall).
-// tl2602: the child is autopilot so the hop is still taken.
+// The parent's deadline bounds an already dispatched hop. A live config
+// read can outlast 60 ms on disk, so advance the deadline only once the
+// delegate is blocked. Keep the wall-clock guard outside the test clock.
 func TestCascadeDelegateTimeoutFallsBackBounded(t *testing.T) {
 	enableCascadeApproval(t)
 	stub := &cascadeStubAsker{block: true}
 	c := cascadeAutopilotFixture(t, stub)
+	defer c.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
-	defer cancel()
 	start := time.Now()
-	_, err := c.Ask(ctx, highRiskQuestion())
-	if err == nil {
-		t.Fatal("expected the bounded run to end with an error, got answers")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		const budget = 60 * time.Millisecond
+		ctx, cancel := context.WithTimeout(t.Context(), budget)
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			_, err := c.Ask(ctx, highRiskQuestion())
+			done <- err
+		}()
+		synctest.Wait()
+		if stub.calls.Load() != 1 || ctx.Err() != nil || len(done) != 0 {
+			t.Fatalf("before deadline: calls=%d parent=%v finished=%t", stub.calls.Load(), ctx.Err(), len(done) != 0)
+		}
+		time.Sleep(budget)
+		synctest.Wait()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.DeadlineExceeded) || c.PendingPrompt() {
+				t.Fatalf("parent deadline: err=%v pending=%t", err, c.PendingPrompt())
+			}
+		default:
+			t.Fatalf("ask still blocked after %v", budget)
+		}
+	})
 	if stub.calls.Load() != 1 {
 		t.Fatalf("delegate calls = %d, want the bounded attempt to reach it", stub.calls.Load())
 	}
@@ -227,7 +254,7 @@ func TestCascadeApprovalAllowsFromSourceAnswer(t *testing.T) {
 	stub := &cascadeStubAsker{answers: []event.AskAnswer{{QuestionID: "approval-write_file", Selected: []string{"Allow"}}}}
 	c := cascadeAskFixture(t, stub)
 
-	allow, _, _, err := c.requestApproval(context.Background(), "write_file", "/tmp/x", nil)
+	allow, _, _, err := c.requestApproval(delegatedApprovalContext(context.Background(), c, "src-contact"), "write_file", "/tmp/x", nil)
 	if err != nil {
 		t.Fatalf("approval: %v", err)
 	}
@@ -248,7 +275,7 @@ func TestCascadeApprovalDenyAndFallback(t *testing.T) {
 
 	deny := &cascadeStubAsker{answers: []event.AskAnswer{{QuestionID: "approval-push", Selected: []string{"Deny"}}}}
 	cDeny := cascadeAskFixture(t, deny)
-	allow, _, _, err := cDeny.requestApproval(context.Background(), "push", "origin main", nil)
+	allow, _, _, err := cDeny.requestApproval(delegatedApprovalContext(context.Background(), cDeny, "src-contact"), "push", "origin main", nil)
 	if err != nil {
 		t.Fatalf("denied approval: %v", err)
 	}
@@ -267,7 +294,7 @@ func TestCascadeApprovalDenyAndFallback(t *testing.T) {
 	parentCtx, cancelParent := context.WithTimeout(context.Background(), 60*time.Millisecond)
 	defer cancelParent()
 	start := time.Now()
-	_, _, _, err = cDead.requestApproval(parentCtx, "write_file", "/tmp/y", nil)
+	_, _, _, err = cDead.requestApproval(delegatedApprovalContext(parentCtx, cDead, "src-contact"), "write_file", "/tmp/y", nil)
 	if err == nil {
 		t.Fatal("unreachable source must end bounded with the local-prompt timeout, not silently allow")
 	}

@@ -28,6 +28,7 @@ import { AnchoredPopover } from "../../../components/AnchoredPopover";
 import { Tooltip } from "../../../components/Tooltip";
 import {
   heartbeatListTasks,
+  onHeartbeatTaskSaved,
   heartbeatMutateTasks,
   heartbeatTriggerNow,
   heartbeatGenerateID,
@@ -35,9 +36,6 @@ import {
 } from "./heartbeat.bridge";
 import type { HeartbeatTask } from "./heartbeat.types";
 import { useHeartbeatT, type HeartbeatTranslator } from "./heartbeat.i18n";
-// 样式跟着组件走：App.tsx 通过 React.lazy 按需加载本组件，CSS 在此动态
-// 静态导入：Vite 保证 CSS 在模块 evaluate 前注入 DOM，避免首次访问自动化页
-// 无样式闪烁（FOUC）。node 单测通过 css-stub-register.mjs 的 loader hook 解析。
 import "./heartbeat.css";
 import { formatInterval, formatTaskNextRun, prepareTasksByNextRun, normalizeHeartbeatApproval, demoteAutoForHeartbeat, heartbeatTaskType, heartbeatTaskPriority, hasExplicitHeartbeatPriority, sortHeartbeatEntries, type HeartbeatApprovalMode, type HeartbeatSortMode, type HeartbeatTaskType, type HeartbeatPriority } from "./heartbeat.presentation";
 import { useHeartbeatSessionDirectory, useHeartbeatBoundTopicLabel } from "./heartbeat.directory";
@@ -277,16 +275,18 @@ export function HeartbeatView({ onOpenTopic, active = true, onBack = () => {} }:
     }
   }, []);
 
-  useEffect(() => { if (active) void loadTasks(); else { editorIntent.current++; dismiss(); } }, [active, loadTasks, dismiss]);
+  useEffect(() => {
+    if (active) void loadTasks(); else { editorIntent.current++; dismiss(); }
+    return () => { listGeneration.current++; };
+  }, [active, loadTasks, dismiss]);
+  useEffect(() => onHeartbeatTaskSaved((task) => {
+    setTasks((rows) => rows.map((row) => row.id === task.id && row.createdAt === task.createdAt ? task : row));
+  }), []);
 
-  // tl1851 ①: bound-conversation display names（项目名-会话名）. Refetches on
-  // activation and on every tasks revision (load/save/trigger reload), so a
-  // session rename follows without a page reload.
   const sessionDirectory = useHeartbeatSessionDirectory(active, tasks);
   const boundTopicLabel = useHeartbeatBoundTopicLabel(sessionDirectory, t("heartbeat.scopeGlobal"));
 
-  // tl 1142：全局默认审批模式（设置→默认工具审批模式）。手动新建跟随它，
-  // 推荐区例外（保留 ask 安全默认）。读取失败保持 ""，新建时按 ask 兜底。
+  // tl1142: 手动新建跟随默认审批模式，推荐或读取失败时按 ask 兜底。
   const [globalApprovalDefault, setGlobalApprovalDefault] = useState<HeartbeatApprovalMode | "">("");
   useEffect(() => {
     if (!active) return;

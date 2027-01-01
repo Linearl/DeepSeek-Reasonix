@@ -1,7 +1,7 @@
 // ProcessFoldHeader: the fold header row of one process segment.
 // The fold body is NOT rendered here: an open fold contributes its body rows
 // to the virtual row model (they mount only when scrolled into view), a closed
-// fold builds no React subtree at all.
+// fold presents image results without mounting any body rows.
 // tl 1141: while a CONCISE fold is closed and its segment still runs, a
 // single-line live status (current action + reasoning preview) renders under
 // the head button — all state stays local to this component.
@@ -26,22 +26,26 @@ import { isTerminalSubagentPhase } from "../lib/useController";
 import { subjectOf } from "../lib/tools";
 import { LiveStreamContext, SubagentLiveContext } from "./LiveStreamContext";
 import { ReasoningSummary } from "./ReasoningSummary";
+import { CollapsedToolImages, useCollapsedToolImages } from "./ToolImageGallery";
 
 export function ProcessFoldHeader({
   segment,
   open,
   onToggle,
+  tabId,
   turnStartAt,
 }: {
   segment: SegmentModel;
   open: boolean;
   onToggle: () => void;
+  tabId?: string;
   turnStartAt?: number;
 }) {
   const t = useT();
   const live = useContext(LiveStreamContext);
   const subagentCtx = useContext(SubagentLiveContext);
   const displayItems = segment.displayItems;
+  const images = useCollapsedToolImages(open ? undefined : displayItems, tabId);
 
   // A process fold that coalesces context-compaction events must not show a
   // bare "worked Xm" label — the chunked /compact fallback (over-length
@@ -234,6 +238,11 @@ export function ProcessFoldHeader({
               )}
             </div>
           )}
+        </div>
+      )}
+      {images && (
+        <div className="turn-collapse__body">
+          <CollapsedToolImages group={images} tabId={tabId} />
         </div>
       )}
     </div>

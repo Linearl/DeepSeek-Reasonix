@@ -290,8 +290,8 @@ discipline」（单写者 / generation fence / 几何事务），碰任何能移
 4. 焦点：新交互控件键盘焦点可见，且是两合法形态之一？
 5. 分区：先留白对齐，再边界，最后才阴影（浮层限定）？
 6. 文案改动三语同步（zh/zh-TW/en）；风险与结果提示不删。
-7. 门禁：`pnpm check:css`、`node scripts/check-css-color-ratchet.mjs`、
-   `node scripts/tsx-test.mjs src/__tests__/tl2441-visual-rules.test.ts`（及涉及
+7. 门禁：`pnpm check:css`、`node desktop/frontend/scripts/check-css-color-ratchet.mjs`、
+   `node desktop/frontend/scripts/tsx-test.mjs src/__tests__/tl2441-visual-rules.test.ts`（及涉及
    tl2437 面时其守护件）全绿；bundle 预算（`check:bundle`）关注增量。
 
 ## ⑥ Do / Don't 收口

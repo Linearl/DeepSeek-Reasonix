@@ -2,6 +2,18 @@ import { useCallback } from "react";
 import { useI18n, type DictKey, type Locale } from "../../../lib/i18n";
 
 export const heartbeatFeatureEn = {
+  "heartbeat.cardAdvanced": "Advanced settings",
+  "heartbeat.cardCreated": "Created",
+  "heartbeat.cardUpdated": "Updated",
+  "heartbeat.cardEnabled": "Enabled",
+  "heartbeat.cardPaused": "Paused",
+  "heartbeat.cardOpen": "Open",
+  "heartbeat.cardMissing": "This task was deleted or replaced.",
+  "heartbeat.cardReadOnly": "This task is read-only. Changes cannot be saved.",
+  "heartbeat.cardStale": "The configuration changed. Reload to compare your draft with the latest version.",
+  "heartbeat.cardInvalid": "Check the task fields and frequency before saving again.",
+  "heartbeat.cardUnavailable": "Cannot read this task right now.",
+  "heartbeat.cardSaveFailed": "Could not confirm the change. Reload to check this task. Your draft is kept.",
   "heartbeat.addTaskToScope": "Add task in {name}",
   "heartbeat.bindTopicClear": "Clear",
   "heartbeat.bindTopicChange": "Change binding",
@@ -127,6 +139,18 @@ export type HeartbeatTranslator = (
 ) => string;
 
 const heartbeatFeatureZh = {
+  "heartbeat.cardAdvanced": "高级设置",
+  "heartbeat.cardCreated": "已创建",
+  "heartbeat.cardUpdated": "已更新",
+  "heartbeat.cardEnabled": "已启用",
+  "heartbeat.cardPaused": "未启用",
+  "heartbeat.cardOpen": "打开",
+  "heartbeat.cardMissing": "这条任务已删除或已被替换。",
+  "heartbeat.cardReadOnly": "此任务当前只读，无法保存修改。",
+  "heartbeat.cardStale": "配置已变化，请重新读取并核对草稿。",
+  "heartbeat.cardInvalid": "请检查任务字段和执行频率后再保存。",
+  "heartbeat.cardUnavailable": "暂时无法读取这条任务。",
+  "heartbeat.cardSaveFailed": "未能确认修改结果。草稿已保留，请重新读取这条任务核对。",
   "heartbeat.addTaskToScope": "在 {name} 中添加任务",
   "heartbeat.bindTopicClear": "清除",
   "heartbeat.bindTopicChange": "更换绑定会话",
@@ -245,6 +269,18 @@ const heartbeatFeatureZh = {
 } satisfies Record<HeartbeatFeatureKey, string>;
 
 const heartbeatFeatureZhTW = {
+  "heartbeat.cardAdvanced": "進階設定",
+  "heartbeat.cardCreated": "已建立",
+  "heartbeat.cardUpdated": "已更新",
+  "heartbeat.cardEnabled": "已啟用",
+  "heartbeat.cardPaused": "未啟用",
+  "heartbeat.cardOpen": "開啟",
+  "heartbeat.cardMissing": "這項任務已刪除或已被取代。",
+  "heartbeat.cardReadOnly": "此任務目前唯讀，無法儲存變更。",
+  "heartbeat.cardStale": "設定已變更，請重新讀取並核對草稿。",
+  "heartbeat.cardInvalid": "請檢查任務欄位與執行頻率後再儲存。",
+  "heartbeat.cardUnavailable": "暫時無法讀取這項任務。",
+  "heartbeat.cardSaveFailed": "無法確認變更結果。已保留草稿，請重新讀取這項任務核對。",
   "heartbeat.addTaskToScope": "在 {name} 中添加任务",
   "heartbeat.bindTopicClear": "清除",
   "heartbeat.bindTopicChange": "更換綁定會話",

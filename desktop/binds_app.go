@@ -398,6 +398,14 @@ func (a *App) HeartbeatReloadConfig() HeartbeatConfigView {
 	return a.heartbeat.ReloadConfig()
 }
 
+func (a *App) HeartbeatGetTask(target heartbeat.TaskRef) (heartbeat.TaskDetail, error) {
+	return a.heartbeat.TaskDetail(target)
+}
+
+func (a *App) HeartbeatUpdateTask(update heartbeat.TaskUpdate) (heartbeat.TaskDetail, error) {
+	return a.heartbeat.UpdateTask(update)
+}
+
 // HeartbeatSaveTasks replaces the full task list and persists it.
 func (a *App) HeartbeatSaveTasks(tasks []HeartbeatTask) error {
 	if a.heartbeat == nil {

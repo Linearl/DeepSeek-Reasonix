@@ -92,7 +92,7 @@ func TestApplyWriteAccessSubagentUsesStructuredHint(t *testing.T) {
 	if !early || !out.blocked {
 		t.Fatalf("expected blocked write access, got %+v early=%v", out, early)
 	}
-	if !strings.Contains(out.output, "parent agent") {
+	if !strings.Contains(out.output, "parent agent") || strings.Contains(out.output, "additional_write_dirs") || strings.Contains(out.output, "justification") {
 		t.Fatalf("sub-agent hint missing: %s", out.output)
 	}
 }

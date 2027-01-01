@@ -16,7 +16,7 @@ import (
 // Evidence is resolved by the same preview implementation that validates the
 // writer's matches and builds its final edit. Multiple edits are compared to
 // the original source, so text created by an earlier step needs no prior read.
-func previewEvidence(change diff.Change, err error) (tool.EvidenceTargetInfo, error) {
+func previewEvidence(change diff.Change, err error, lineRange string) (tool.EvidenceTargetInfo, error) {
 	if err != nil {
 		return tool.EvidenceTargetInfo{}, err
 	}
@@ -28,8 +28,22 @@ func previewEvidence(change diff.Change, err error) (tool.EvidenceTargetInfo, er
 		info.WholeFile = true
 		return info, nil
 	}
-	lines := strings.Split(strings.TrimSuffix(strings.ReplaceAll(change.OldText, "\r\n", "\n"), "\n"), "\n")
-	if change.OldText == "" {
+	lines := splitReadBackLines(change.OldText)
+	if len(lines) == 0 {
+		return info, nil
+	}
+	// A diff may align identical lines outside the block the writer validated.
+	// Bind the exact 1-based inclusive range to its 0-based half-open window.
+	if lineRange != "" {
+		start, end, err := parseLineRange(lineRange)
+		if err != nil {
+			return tool.EvidenceTargetInfo{}, err
+		}
+		if end > len(lines) {
+			return tool.EvidenceTargetInfo{}, fmt.Errorf("line_range %q exceeds the file: it currently has %d lines", lineRange, len(lines))
+		}
+		info.Ranges = []tool.ReadRange{{Start: start - 1, End: end}}
+		info.Hashes = tool.LineHashes(lines[start-1 : end])
 		return info, nil
 	}
 	var ranges []tool.ReadRange
@@ -47,35 +61,39 @@ func previewEvidence(change diff.Change, err error) (tool.EvidenceTargetInfo, er
 	}
 	info.Ranges = readcoord.Normalize(ranges)
 	for _, r := range info.Ranges {
-		for _, line := range lines[r.Start:r.End] {
-			info.Hashes = append(info.Hashes, digestText(line))
-		}
+		info.Hashes = append(info.Hashes, tool.LineHashes(lines[r.Start:r.End])...)
 	}
 	return info, nil
 }
 
 func (e editFile) DeclareEvidenceTarget(ctx context.Context, args json.RawMessage) (tool.EvidenceTargetInfo, error) {
+	var p struct {
+		LineRange string `json:"line_range"`
+	}
+	if err := json.Unmarshal(args, &p); err != nil {
+		return tool.EvidenceTargetInfo{}, fmt.Errorf("invalid args: %w", err)
+	}
 	change, err := e.Preview(ctx, args)
-	return versionedPreviewEvidence(ctx, e.overlay, change, err)
+	return versionedPreviewEvidence(ctx, e.overlay, change, err, p.LineRange)
 }
 func (m multiEdit) DeclareEvidenceTarget(ctx context.Context, args json.RawMessage) (tool.EvidenceTargetInfo, error) {
 	change, err := m.Preview(ctx, args)
-	return versionedPreviewEvidence(ctx, m.overlay, change, err)
+	return versionedPreviewEvidence(ctx, m.overlay, change, err, "")
 }
 func (d deleteSymbol) DeclareEvidenceTarget(ctx context.Context, args json.RawMessage) (tool.EvidenceTargetInfo, error) {
 	change, err := d.Preview(ctx, args)
-	return versionedPreviewEvidence(ctx, d.overlay, change, err)
+	return versionedPreviewEvidence(ctx, d.overlay, change, err, "")
 }
 func (n notebookEdit) DeclareEvidenceTarget(ctx context.Context, args json.RawMessage) (tool.EvidenceTargetInfo, error) {
 	change, err := n.Preview(ctx, args)
-	return versionedPreviewEvidence(ctx, n.overlay, change, err)
+	return versionedPreviewEvidence(ctx, n.overlay, change, err, "")
 }
 
 // Bind the preview to the same current source route as Execute. A change
 // between preview and capture fails closed instead of attaching a new version
 // to old hashes; Execute rechecks this identity once more before writing.
-func versionedPreviewEvidence(ctx context.Context, overlay FileOverlay, change diff.Change, previewErr error) (tool.EvidenceTargetInfo, error) {
-	info, err := previewEvidence(change, previewErr)
+func versionedPreviewEvidence(ctx context.Context, overlay FileOverlay, change diff.Change, previewErr error, lineRange string) (tool.EvidenceTargetInfo, error) {
+	info, err := previewEvidence(change, previewErr, lineRange)
 	if err != nil || change.Kind == diff.Create {
 		return info, err
 	}

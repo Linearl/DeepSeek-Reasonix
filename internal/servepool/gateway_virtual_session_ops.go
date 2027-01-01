@@ -10,12 +10,14 @@ package servepool
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
-// VirtualSessionGateRequest is one intercepted virtual-scope session op.
+// VirtualSessionGateRequest is a virtual session op or an explicit project setting.
 type VirtualSessionGateRequest struct {
 	SessionPath string
 	// Op names the operation family: attachments, attachment, todos, model,
@@ -28,7 +30,7 @@ type VirtualSessionGateRequest struct {
 }
 
 // VirtualSessionGateFunc returns handled=true when the gate answered the
-// client itself; handled=false falls through to the owning-project forward.
+// client itself. Only unbound requests can fall through to a project serve.
 type VirtualSessionGateFunc func(req VirtualSessionGateRequest) (handled bool, status int, contentType string, payload []byte, header http.Header)
 
 // SetVirtualSessionGate installs the desktop-inline session-ops gate. Call
@@ -86,26 +88,109 @@ func (g *Gateway) virtualSessionGateConsult(w http.ResponseWriter, path, op stri
 	return true
 }
 
-// virtualSessionOp runs the shared ladder for one op: resolve (tl2474
-// selector ladder, shared 400/409), consult the gate, fall back to the
-// owning serve, then the definite coded 501.
-func (g *Gateway) virtualSessionOp(w http.ResponseWriter, r *http.Request, id, op, tail string, src *VirtualSource) {
+func hasSettingsBinding(q url.Values) bool {
+	return q.Has("expectedTabId") || q.Has("expectedBindVersion") ||
+		q.Has("expectedApprovalRevision") || q.Has("expectedModelRef")
+}
+
+// A desktop-backed gateway can resolve an unbound request to a different
+// conversation, even when the path looks unchanged after A -> B -> A.
+// Refuse old policy writers before resolving the front tab or forwarding.
+// A standalone project serve with no desktop still owns its own policy.
+func (g *Gateway) sessionSettingsQuery(w http.ResponseWriter, r *http.Request, op string) (url.Values, bool) {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		http.Error(w, "malformed session query", http.StatusBadRequest)
+		return nil, false
+	}
+	if r.Method == http.MethodPost && (op == "tool-approval-mode" || op == "composer-profile") &&
+		(g.virtualSessionGate != nil || g.tabBridge != nil) && !hasSettingsBinding(q) {
+		writeJSONStatus(w, http.StatusConflict, map[string]string{
+			"error": "approval changes require the original desktop binding; update the phone client", "code": "missing_target_identity",
+		})
+		return nil, false
+	}
+	return q, true
+}
+
+// Only the desktop can verify a tab generation. Never let a bound write
+// reach a path-only handler, even when the desktop gate is unavailable.
+func (g *Gateway) gateSessionSettings(w http.ResponseWriter, r *http.Request, id, op string) bool {
+	if r.Method != http.MethodPost || op == "attachments" {
+		return false
+	}
+	q := r.URL.Query()
+	bound := hasSettingsBinding(q)
+	if bound {
+		for _, key := range []string{"expectedTabId", "expectedBindVersion"} {
+			if len(q[key]) != 1 || q.Get(key) == "" || strings.TrimSpace(q.Get(key)) != q.Get(key) {
+				writeJSONStatus(w, http.StatusBadRequest, map[string]string{
+					"error": "expectedTabId and expectedBindVersion must be supplied together", "code": "missing_target_identity",
+				})
+				return true
+			}
+		}
+	} else if g.mgr.IsVirtual(id) || g.virtualSessionGate == nil || op == "effort" || r.ContentLength > virtualSessionWriteBodyLimit {
+		return false
+	}
+	body, ok := readSessionGateBody(w, r, op)
+	if !ok {
+		return true
+	}
+	if !bound {
+		r.Body = io.NopCloser(bytes.NewReader(body))
+	}
+	if op == "submit" || op == "effort" {
+		var cmd struct {
+			Input string `json:"input"`
+		}
+		if op != "submit" || json.Unmarshal(body, &cmd) != nil || !strings.HasPrefix(strings.TrimSpace(cmd.Input), "/effort ") {
+			if bound {
+				writeJSONStatus(w, http.StatusBadRequest, map[string]string{
+					"error": "expected /effort <level> via /submit", "code": "submit_not_supported",
+				})
+			}
+			return bound
+		}
+	}
+	if g.virtualSessionGateConsult(w, q.Get("session"), op, q, body) {
+		return true
+	}
+	if bound {
+		writeJSONStatus(w, http.StatusConflict, map[string]string{
+			"error": "desktop tab binding unavailable", "code": "bind_conflict",
+		})
+	}
+	return bound
+}
+
+func readSessionGateBody(w http.ResponseWriter, r *http.Request, op string) ([]byte, bool) {
+	if r.Body == nil {
+		return nil, true
+	}
 	bodyLimit := virtualSessionWriteBodyLimit
 	if op == "attachments" || op == "attachment" {
 		bodyLimit = virtualSessionUploadBodyLimit
 	}
-	var body []byte
-	if r.Body != nil && bodyLimit > 0 {
-		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, bodyLimit))
-		_ = r.Body.Close()
-		if err != nil {
-			writeJSONStatus(w, http.StatusBadRequest, map[string]string{
-				"error": "read request body: " + err.Error(),
-				"code":  "bad_request_body",
-			})
-			return
-		}
-		body = raw
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, bodyLimit))
+	_ = r.Body.Close()
+	if err != nil {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]string{
+			"error": "read request body: " + err.Error(),
+			"code":  "bad_request_body",
+		})
+		return nil, false
+	}
+	return body, true
+}
+
+// virtualSessionOp runs the shared ladder for one op: resolve (tl2474
+// selector ladder, shared 400/409), consult the gate, fall back to the
+// owning serve, then the definite coded 501.
+func (g *Gateway) virtualSessionOp(w http.ResponseWriter, r *http.Request, id, op, tail string, src *VirtualSource) {
+	body, ok := readSessionGateBody(w, r, op)
+	if !ok {
+		return
 	}
 	path, ok, ambiguous := g.virtualSelectedSessionPath(r, id, src)
 	if ambiguous {

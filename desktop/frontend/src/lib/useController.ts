@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { asArray } from "./array";
 import { createControllerModelCommands } from "./controllerModelCommands";
 import { compactArchivedToolItems } from "./archivedToolItems";
+import { historyHeartbeatReceipt, liveHeartbeatReceipt, type HeartbeatReceipt } from "./heartbeatReceipt";
 import { addBreadcrumb } from "./breadcrumbs";
 import { app, onEffortApplying, onEffortSettled, onEvent, onModelApplying, onReady, onRuntimeRebuilt, onTabMeta, onTabsRestored, onTopicActivation } from "./bridge";
 import { clearEffortApplying, handleEffortApplyingEvent, handleEffortSettledEvent } from "../store/effortApplying";
@@ -82,6 +83,7 @@ import { HISTORY_AUTO_RETRY_LIMIT, runBoundedAutoRetry } from "./historyAutoRetr
 import { isHostRecoveryGuidance } from "./hostRecoverySteer";
 import { activeTabHydrationPlan, callerSkipOwesFreshnessGate, canAdoptUnboundLiveSurface, countSameIdDuplicates, duplicateLiveItemIds, explainReusableCache, fillChunkStartTurn, fingerprintMatchesMeta, hasResidentSnapshotForEmptySurface, hasReusableCachedTranscript, HISTORY_FILL_CHUNK_ITEMS, HISTORY_TAIL_FIRST_TURNS, hydratedHistoryApplyMode, isStaleResidentProjection, openTopicCache, planHistoryFillChunks, projectionNewerThanResident, residentPageHeavy, residentSurfaceFresh, retainedLiveTail, sameSessionHydrateIdentity, sameSessionPlaceholderItems, sessionChangedReloadNeeded, shouldPreferResidentHistory, type HydrateSurfacePolicy } from "./hydrateHistoryApply";
 import { effectiveMaxResidentSessions } from "./resourceBudgets";
+import { canReleaseTabState, protectedRuntimeTabs } from "./tabStateEviction";
 import { prefetchMruTabs, type PrefetchCandidate } from "./transcriptPrefetch";
 import { hydrateIdentityCurrent, olderSessionGeneration, sameGeneration, sessionRefresh } from "./sessionIdentity";
 import { historyPageRequestBudget } from "./historyPaging";
@@ -926,10 +928,12 @@ export type Item =
       resolvedName?: string;
       capabilityId?: string; subagentOutcome?: import("./subagentOutcome").SubagentOutcome;
       status: ToolStatus;
+      heartbeatReceipt?: HeartbeatReceipt;
       output?: string; searchSources?: SearchSource[]; searchSourcesStatus?: "available" | "not_provided"; searchSummary?: string; // display-only provider search results; replay data stays in output/serverSearch
       error?: string;
       truncated?: boolean;
       dataArchived?: boolean; // args/output trimmed for memory; full data available via backend
+      imagePaths?: string[]; // Preview paths only, never image bytes or the full receipt.
       durationMs?: number; startedAt?: number; // Date.now() at dispatch; in-memory only, so hydrated cards show no live elapsed
       subject?: string; // stable collapsed subject from archived history payloads
       summary?: string; // stable collapsed readout kept even after args/output archive
@@ -1684,7 +1688,9 @@ type Action =
   // TranscriptStore-driven history actions (windowed HistorySliceForTab flow).
   // Items carry stable entryId-derived ids; prepend also lists existing item
   // ids superseded by cross-page tool call/result merges.
-  | { type: "history_replace"; items: Item[]; startTurn: number; totalTurns: number; hasOlder: boolean; revision?: number; digest?: string }
+  | { type: "history_replace"; items: Item[]; startTurn: number; totalTurns: number; hasOlder: boolean; revision?: number; digest?: string;
+      /** tl2645: same-transcript stale-cursor reload — the reloaded page cannot carry the unconfirmed submission, so the pending optimistic row survives the replace. */
+      retainPendingSubmission?: boolean }
   | { type: "history_rebase"; items: Item[]; startTurn: number; totalTurns: number; hasOlder: boolean; revision?: number; digest?: string }
   | { type: "history_prepend"; items: Item[]; removeIds: string[]; startTurn: number; totalTurns: number; hasOlder: boolean; revision?: number; digest?: string }
   | { type: "history_items_patch"; patches: Record<string, Item> }
@@ -1758,7 +1764,7 @@ export function selectTabStateLruEvictions(
 // tl2430：页面到达五通道的发送面过户判定在 ./refSendFace（repolint file-size
 // 基线纪律：本文件已超限，净增行数即红；helper 独立成模块后本文件净减行）。
 
-export function historyMessagesToItems(messages: HistoryMessage[], idPrefix: string, startSeq = 0): { items: Item[]; seq: number } {
+export function historyMessagesToItems(messages: HistoryMessage[], idPrefix: string, startSeq = 0, remote = false): { items: Item[]; seq: number } {
   const resultByID = new Map<string, HistoryMessage>();
   for (const m of messages) {
     if (m.role === "tool" && m.toolCallId && !resultByID.has(m.toolCallId)) {
@@ -1913,6 +1919,7 @@ export function historyMessagesToItems(messages: HistoryMessage[], idPrefix: str
           resolvedName: tc.resolvedName,
           capabilityId: tc.capabilityId,
           status: result ? (error ? "error" : "done") : "stopped",
+          heartbeatReceipt: remote ? undefined : historyHeartbeatReceipt(tc, result),
           output,
           error,
           dataArchived: archived || undefined,
@@ -2931,9 +2938,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       if (idx >= 0) {
         const it = next[idx];
         if (it.kind === "tool") {
-          // Archive immediately: collapsed cards only show tool name + command
-          // subject (from args). Drop output entirely; full data is loaded on
-          // demand via app.ToolResultForTab when the card is expanded.
+          // Compaction keeps the collapsed subject and image paths. Full details load on demand.
           const existing = it;
           const summary = t.err ? undefined : existing.summary || summarize(existing.name, existing.args, t.output);
           // tl2056: a result the host could not confirm (runState="unknown" —
@@ -2971,6 +2976,8 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
             readOnly: t.readOnly,
             resolvedName: t.resolvedName ?? existing.resolvedName,
             capabilityId: t.capabilityId ?? existing.capabilityId,
+            heartbeatReceipt: e.kind === "tool_result" && !preserveToolPayloads && !s.meta?.remote && status === "done"
+              ? liveHeartbeatReceipt(existing, t) : undefined,
             status,
             output: t.output,
             error: t.err,
@@ -4113,7 +4120,7 @@ function reduceState(s: State, a: Action): State {
     case "message_action_start": return { ...s, messageAction: a.action };
     case "message_action_done": return { ...s, messageAction: undefined };
     case "history": {
-      const { items, seq } = historyMessagesToItems(a.messages, "h", s.seq);
+      const { items, seq } = historyMessagesToItems(a.messages, "h", s.seq, Boolean(a.remote || s.meta?.remote));
       // tl2102: hydration rebuild must not mount the running turn's partial
       // result card — same last-user-boundary judgment as turn_started.
       const rebuilt = stripLiveCompletionNotices(items, s.running || s.turnActive || s.live !== undefined);
@@ -4171,12 +4178,22 @@ function reduceState(s: State, a: Action): State {
       // （详见 stripLiveCompletionNotices）；turnActive=false（回合已收尾）
       // 的历史卡不受影响。
       const replacePageItems = stripLiveCompletionNotices(a.items, s.running || s.turnActive || s.live !== undefined);
+      // tl2645: 同话转的过期游标 reload（loadOlder reload 路径）读页时在途
+      // 提交尚未落盘，页面不可能携带该行——待确认乐观行随页保留，原回执
+      // （turn_admitted + send_confirmed）照旧命中同一行补身份、清挂起位。
+      // 页若在回执窗口后已携带持久化孪生，tagOptimisticUserMessageId 的
+      // pageTwinShown 合并仍会按身份折叠，不会双渲染。
+      const replaceRetainedPendingId = a.retainPendingSubmission ? s.pendingSubmissionId : undefined;
+      const replaceLiveTail = s.items.slice(Math.min(s.historyPrefixCount, s.items.length));
+      const replaceRetained = replaceRetainedPendingId
+        ? replaceLiveTail.filter((item) => item.kind === "user" && item.submissionId === replaceRetainedPendingId)
+        : [];
       // tl1902 验收5（丢弃埋点，20261211）：replace 整表重建会擦掉 live 尾的
       // 在途 user 行（乐观行/announce 行）。行为语义不动（hydratedHistoryApply
       // 四态判定 non-goal），丢弃事实落 desktop.log——下次零份面直接看日志归因，
-      // 不再 jsonl↔截图对照。
-      for (const item of s.items.slice(Math.min(s.historyPrefixCount, s.items.length))) {
-        if (item.kind !== "user") continue;
+      // 不再 jsonl↔截图对照。tl2645 保留行不打丢弃埋点。
+      for (const item of replaceLiveTail) {
+        if (item.kind !== "user" || replaceRetained.includes(item)) continue;
         reportFrontendLog("user-row", "live user row dropped by history replace",
           `mode=replace reason=replace_wipe entryId=${item.id} text=${item.text.slice(0, 80)}`);
       }
@@ -4185,9 +4202,9 @@ function reduceState(s: State, a: Action): State {
       const refReplacePageItems = backfillRefSendFaces(replacePageItems, replaceRefSummaries);
       return {
         ...s,
-        items: compactArchivedToolItems(reattachLiveSubagentProgress(refReplacePageItems, s.subagentLiveProgress)),
+        items: compactArchivedToolItems(reattachLiveSubagentProgress([...refReplacePageItems, ...replaceRetained], s.subagentLiveProgress)),
         historyPrefixCount: replacePageItems.length,
-        pendingSubmissionId: undefined,
+        pendingSubmissionId: replaceRetained.length > 0 ? replaceRetainedPendingId : undefined,
         hydrateHistoryLoaded: true,
         hydratePlaceholderItems: undefined,
         historyStartTurn: a.startTurn,
@@ -4662,7 +4679,7 @@ export function reportStageTiming(tabId: string, stage: string, ms: number): voi
   noteStageTiming(tabId, stage, roundedMs);
 }
 
-export function useController() {
+export function useController(secondaryTabId?: string | null | (() => string | null)) {
   const statesRef = useRef<TabStates>(new Map());
   const liveListenersByTabRef = useRef(new Map<string, Set<() => void>>());
   const balanceRefreshSeqByTab = useRef(new Map<string, number>());
@@ -4705,9 +4722,7 @@ export function useController() {
   // 赖「下一条放行事件暴露缺口」的被动假设（promote 重建/身份搬迁后后续事
   // 件可能全部 seq-less，缺口永不暴露）。prompt 卡片无 seq 不进本表。
   const fencedContentSeqByTab = useRef(new Map<string, number>());
-  // Task 161: activation recency for the LRU tab-state prune. Bumped on every
-  // tab switch/activation so commitSingleSurfaceNavigation keeps the newest
-  // maxCachedTabs states and releases only the oldest beyond the limit.
+  // Activation recency for the tab-state LRU.
   const tabLastActiveAt = useRef(new Map<string, number>());
   // Indirection so dispatchRuntimeStatusForTab (defined above reconcileTabRuntime)
   // can schedule an authoritative refetch after it rejects a stale snapshot.
@@ -5033,14 +5048,21 @@ export function useController() {
   const metaRefreshCurrent = useCallback((tabId: string, seq: number): boolean => {
     return metaRefreshSeq.current.get(tabId) === seq;
   }, []);
-  const bumpSessionLoadSeq = useCallback((tabId: string): number => {
+  const invalidateOlderHistory = useCallback((tabId: string) => {
+    historyOlderSeq.current.set(tabId, (historyOlderSeq.current.get(tabId) ?? 0) + 1);
+    historyOlderStartedAtByTab.current.delete(tabId);
+    if (historyOlderInFlightByTab.current.delete(tabId) && statesRef.current.get(tabId)?.historyOlderLoading) {
+      dispatchTo(tabId, { type: "history_older_error" });
+    }
+  }, [dispatchTo]);
+  const bumpSessionLoadSeq = useCallback((tabId: string, keepPaging = false): number => {
     bumpMetaRefreshSeq(tabId);
     invalidateSharedQuery("MetaForTab", [tabId]);
-    historyOlderSeq.current.set(tabId, (historyOlderSeq.current.get(tabId) ?? 0) + 1);
+    if (!keepPaging) invalidateOlderHistory(tabId);
     const seq = (sessionLoadSeq.current.get(tabId) ?? 0) + 1;
     sessionLoadSeq.current.set(tabId, seq);
     return seq;
-  }, [bumpMetaRefreshSeq]);
+  }, [bumpMetaRefreshSeq, invalidateOlderHistory]);
   // Ref-resolved content updates flow from the transcript store into the tab's
   // state as id-keyed patches. Subscribed once per tab; released when the tab
   // state is dropped (close / single-surface prune).
@@ -5074,10 +5096,9 @@ export function useController() {
       noteStageTiming(tabId, "switch-out:retained", performance.now());
       return;
     }
-    // A released tab can still have an older-page request awaiting Wails. Keep
-    // a tombstone generation so a later tab reusing the same id cannot make
-    // that completion current again.
-    historyOlderSeq.current.set(tabId, (historyOlderSeq.current.get(tabId) ?? 0) + 1);
+    // Reopening the same id must not join reads owned by the released tab.
+    bumpSessionLoadSeq(tabId);
+    sessionLoadInFlight.current.delete(tabId);
     // Task 196: releasing a tab is synchronous work (subscriptions, projector, store
     // eviction) and was invisible. Timed here so "switching out is slow" can be told
     // apart from "switching in is slow".
@@ -5087,7 +5108,7 @@ export function useController() {
     turnEventProjector.release(tabId);
     getTranscriptStore().evictTab(tabId);
     noteStageTiming(tabId, "switch-out:release", performance.now() - releaseStartedAt);
-  }, [turnEventProjector]);
+  }, [bumpSessionLoadSeq, turnEventProjector]);
   const sessionLoadCurrent = useCallback((tabId: string, seq: number): boolean => {
     return sessionLoadSeq.current.get(tabId) === seq;
   }, []);
@@ -5263,7 +5284,9 @@ export function useController() {
     const promise = (async () => {
       const cancelHydrateGeneration = options.cancelHydrateGeneration;
       if (cancelHydrateGeneration !== undefined && !cancelHydrateCurrent(tabId, cancelHydrateGeneration)) return;
-      const seq = bumpSessionLoadSeq(tabId);
+      // A cached switch keeps the store cursor. Its pending page must still
+      // reach the model if the freshness check decides to reuse that window.
+      const seq = bumpSessionLoadSeq(tabId, !resetSurface);
       const hydrateStartedAt = Date.now();
       let skipHistory = Boolean(
         options.skipHistory ||
@@ -5470,6 +5493,7 @@ export function useController() {
         : undefined;
       if (skipHistory && surfaceEmptyAtHydrate && projection === undefined) skipHistory = false;
       if (!skipHistory && projection === undefined) {
+        if (!resetSurface) invalidateOlderHistory(tabId);
         // 任务676: the read landing while a writer holds the session files
         // (busy/lock contention — 671's root on the read side) is transient;
         // a manual retry always succeeded, so give the read a BOUNDED silent
@@ -5682,8 +5706,6 @@ export function useController() {
       // prepends out of order.
       let backgroundHistoryFill: Promise<void> = Promise.resolve();
       if (tailFirstFill && projection !== undefined) {
-        const fillExpectedRevision = freshMeta?.sessionRevision ?? sessionRevision;
-        const fillExpectedDigest = freshMeta?.sessionDigest ?? sessionDigest;
         backgroundHistoryFill = (async () => {
           const fillStartedAt = Date.now();
           // Let the tail-page paint win a frame before the fill round trip.
@@ -5699,14 +5721,16 @@ export function useController() {
             if (state?.historyOlderLoading) dispatchTo(tabId, { type: "history_older_error" });
           };
           try {
-            const fullPage = await loadTimed("history fill", () => getTranscriptStore().loadLatest(tabId, sessionPath, {
+            // tl2645: the fill reads the full page WITHOUT committing it to
+            // the resident session. The store cursor must stay on the painted
+            // tail page until every chunk has landed, so an interrupted fill
+            // leaves manual paging on a cursor the user actually saw, and a
+            // mid-fill eviction is never resurrected by the completion.
+            const deferredPage = await loadTimed("history fill", () => getTranscriptStore().loadLatestDeferred(tabId, sessionPath, {
               turns: HISTORY_PAGE_TURNS,
-              preferResident: false,
-              expectedRevision: fillExpectedRevision,
-              expectedDigest: fillExpectedDigest,
             }));
             if (!stillCurrent()) return;
-            if (fullPage === undefined || fullPage.items.length === 0) {
+            if (deferredPage === undefined || deferredPage.projection.items.length === 0) {
               // The tail page stands; the store keeps its cursor, so manual
               // "load earlier" still pages the rest in.
               reportFrontendLog("session-monitor", "hydrate tail-first fill unavailable", `tab=${tabId} seq=${currentSwitchSeq(tabId)}`, "warn");
@@ -5719,12 +5743,20 @@ export function useController() {
               reportFrontendLog("session-monitor", "hydrate tail-first fill skipped live turn", `tab=${tabId} seq=${currentSwitchSeq(tabId)}`, "info");
               return;
             }
-            const pageItems = fullPage.items;
-            const pageRevision = fullPage.revisionKnown ? fullPage.revision : undefined;
-            const pageDigest = fullPage.digest || undefined;
+            const pageItems = deferredPage.projection.items;
+            const pageRevision = deferredPage.projection.revisionKnown ? deferredPage.projection.revision : undefined;
+            const pageDigest = deferredPage.projection.digest || undefined;
             const chunks = planHistoryFillChunks(pageItems.length, HISTORY_FILL_CHUNK_ITEMS);
             for (let i = chunks.length - 1; i >= 0; i -= 1) {
               if (!stillCurrent()) return;
+              if (!getTranscriptStore().isResident(tabId, sessionPath)) {
+                // tl2645: the resident was evicted mid-fill (close, budget,
+                // rebinding). Painting more chunks onto a surface the store no
+                // longer backs would strand rows with no paging cursor, and
+                // committing would resurrect the evicted session.
+                reportFrontendLog("session-monitor", "hydrate tail-first fill aborted evicted resident", `tab=${tabId} seq=${currentSwitchSeq(tabId)} applied=${dispatchedAny ? "partial" : "none"}`, "info");
+                return;
+              }
               if (foregroundTurnActive()) {
                 reportFrontendLog("session-monitor", "hydrate tail-first fill paused live turn", `tab=${tabId} seq=${currentSwitchSeq(tabId)} applied=${dispatchedAny ? "partial" : "none"}`, "info");
                 return;
@@ -5735,15 +5767,24 @@ export function useController() {
                 type: "history_prepend",
                 items: pageItems.slice(from, to),
                 removeIds: [],
-                startTurn: fillChunkStartTurn(pageItems, from, to, fullPage.startTurn),
-                totalTurns: fullPage.totalTurns,
-                hasOlder: fullPage.hasOlder,
+                startTurn: fillChunkStartTurn(pageItems, from, to, deferredPage.projection.startTurn),
+                totalTurns: deferredPage.projection.totalTurns,
+                // tl2645: while older chunks of this same page are still
+                // unpainted, the surface must keep offering "load earlier" —
+                // the page-level hasOlder only describes the OLDEST chunk.
+                hasOlder: i > 0 ? true : deferredPage.projection.hasOlder,
                 revision: pageRevision,
                 digest: pageDigest,
               });
               dispatchedAny = true;
               reportStageTiming(tabId, `${reason}:fill:apply`, Date.now() - chunkStartedAt);
               if (i > 0) await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+            }
+            // Every chunk landed: the store cursor may now follow the page the
+            // surface actually shows. A false return means the resident was
+            // replaced/evicted while painting — its newer state owns the cursor.
+            if (!deferredPage.commit()) {
+              reportFrontendLog("session-monitor", "hydrate tail-first fill commit skipped", `tab=${tabId} seq=${currentSwitchSeq(tabId)}`, "warn");
             }
             reportStageTiming(tabId, `${reason}:fill:total`, Date.now() - fillStartedAt);
             addBreadcrumb("tab.hydrate", `tail-first fill ${tabId} chunks=${chunks.length} items=${pageItems.length} ms=${Date.now() - fillStartedAt}`);
@@ -5915,7 +5956,7 @@ export function useController() {
         sessionLoadInFlight.current.delete(tabId);
       }
     }
-  }, [bumpSessionLoadSeq, cancelHydrateCurrent, dispatchTo, loadMetaForTab, refreshBalanceForTab, reconcileQueuedGuidanceForTab, sessionLoadCurrent, turnEventProjector]);
+  }, [bumpSessionLoadSeq, cancelHydrateCurrent, dispatchTo, invalidateOlderHistory, loadMetaForTab, refreshBalanceForTab, reconcileQueuedGuidanceForTab, sessionLoadCurrent, turnEventProjector]);
 
   const resetTurnEventProjection = useCallback(async (tabId: string, replay: TurnEventReplayView): Promise<boolean> => {
     const state = statesRef.current.get(tabId);
@@ -6193,6 +6234,10 @@ export function useController() {
           hasOlder: result.hasOlder,
           revision: result.revisionKnown ? result.revision : undefined,
           digest: result.digest || undefined,
+          // tl2645: same-transcript reload — the page was read while the
+          // unconfirmed submission was still optimistic-only, so the pending
+          // row survives the replace and the original receipt identifies it.
+          retainPendingSubmission: true,
         });
       } else {
         dispatchTo(targetTabId, {
@@ -6223,8 +6268,8 @@ export function useController() {
       // of the session - the spinner stays up and every later attempt is rejected at the
       // guard. The successful paths already clear it via history_prepend/history_replace;
       // this is the backstop for the ones that return early.
-      historyOlderInFlightByTab.current.delete(targetTabId);
       if (historyOlderSeq.current.get(targetTabId) === requestSeq) {
+        historyOlderInFlightByTab.current.delete(targetTabId);
         historyOlderStartedAtByTab.current.delete(targetTabId);
         const settled = statesRef.current.get(targetTabId);
         if (settled?.historyOlderLoading) {
@@ -8529,7 +8574,7 @@ export function useController() {
     addBreadcrumb("tab.switch", `click ${tabId}`);
     setActiveTabId(tabId);
     activeTabIdRef.current = tabId;
-    tabLastActiveAt.current.set(tabId, Date.now());
+    tabLastActiveAt.current.set(tabId, performance.now());
     // Task 123 (S5): warm the most-recently-used other tabs so returning to one
     // of them is served from the store. Fire-and-forget on purpose: a warm-up
     // must never delay the switch it rides on, and the budget guard inside
@@ -8836,7 +8881,7 @@ export function useController() {
     setActiveTabId(meta.id);
     activeTabIdRef.current = meta.id;
     confirmBackendActiveTab(meta.id);
-    tabLastActiveAt.current.set(meta.id, Date.now());
+    tabLastActiveAt.current.set(meta.id, performance.now());
     noteActivationStarted(pending.requestId, meta.id);
     dispatchTo(meta.id, { type: "optimistic_meta", meta: metaFromTab(meta, statesRef.current.get(meta.id)?.meta) });
     if (!sameSession) dispatchTo(meta.id, { type: "reset", tools: carry });
@@ -8927,34 +8972,40 @@ export function useController() {
     return result;
   }, [beginActiveNavigation, confirmBackendActiveTab, dispatchRuntimeStatusForTab, dispatchTo, loadSessionDataForTab, monitorNavigationHydration, navigationCompletionCurrent, reassertVisibleTabAfterStaleNavigation, reconcileTabRuntime, requireRegisteredNavigationIntent, snapshotNavigationSourceTab]);
 
+  // tl2557: the secondary split pane id may arrive as a live getter when the
+  // caller's split state lives in a hook declared after this controller (App
+  // needs this controller's activeTabId to feed useSplitView). A plain value
+  // keeps the original rebind-per-change behavior; a getter is resolved at
+  // eviction time so the veto always sees the current pane.
+  const resolveSecondaryTabId = useCallback(
+    () => (typeof secondaryTabId === "function" ? secondaryTabId() : secondaryTabId ?? null),
+    [secondaryTabId],
+  );
   const commitSingleSurfaceNavigation = useCallback((tabId: string) => {
-    if (!tabId || activeTabIdRef.current !== tabId) return false;
-    // Task 161: the blanket "delete every other tab's cached state" made each
-    // switch back a full 6.8 s transcript re-parse (desktop.log 2026-09-17:
-    // `resident items empty` veto right before the reload). Pruning is now an
-    // LRU over tab **activation** recency: the newest `maxCachedTabs` states
-    // survive (default 12; 0 = unlimited, [desktop].max_cached_tabs), only the
-    // oldest beyond that get the full release. The active tab always survives.
-    // 645b: 驱逐名单经 selectTabStateLruEvictions 生成——会被 Task-192 守卫
-    // 保留的 tab（驻留开启 + live/active pin）不再只被删掉 React state。
+    const target = statesRef.current.get(tabId);
+    if (!tabId || activeTabIdRef.current !== tabId || backendActiveTabIdRef.current !== tabId ||
+        !target?.bootHydrated || target.hydrating || target.hydrateError || target.backendActivationPending) return false;
+    tabLastActiveAt.current.set(tabId, performance.now());
+    const limit = effectiveMaxResidentSessions();
+    if (limit <= 0 || statesRef.current.size <= limit) return true;
+    const protectedTabs = protectedRuntimeTabs();
     for (const entry of selectTabStateLruEvictions(
       Array.from(statesRef.current.keys()).filter((id) => id !== tabId),
       (id) => tabLastActiveAt.current.get(id),
-      effectiveMaxResidentSessions(),
-      (id) => getTranscriptStore().shouldRetainOnSwitch(id),
+      limit,
+      (id) => id === resolveSecondaryTabId() || protectedTabs.has(id) || getTranscriptStore().shouldRetainOnSwitch(id) ||
+        listedSessionIdentityByTabRef.current.get(id)?.readOnly ||
+        sessionLoadInFlight.current.has(id) || historyOlderInFlightByTab.current.has(id) ||
+        composerProfileQueueByTabRef.current.has(id) || !canReleaseTabState(statesRef.current.get(id)),
     )) {
-      // Task 196: name this eviction. Until now a tab losing its state here only
-      // surfaced later as `resident items empty` on the next switch, which said
-      // the cache was cold but never what made it cold. residentSessions here
-      // counts tab states, not transcripts - the reason field says which.
       noteEviction({
         tabId: entry.id,
         sessionPath: statesRef.current.get(entry.id)?.meta?.sessionPath ?? "",
-        reason: "tab-state-lru",
-        records: 0,
-        bodyBytes: 0,
+        reason: "tab-state-lru", records: 0, bodyBytes: 0,
         residentSessions: statesRef.current.size,
       });
+      bumpSessionLoadSeq(entry.id);
+      tabLastActiveAt.current.delete(entry.id);
       invalidateProviderStateForTab(entry.id);
       disposeComposerProfileState(entry.id);
       statesRef.current.delete(entry.id);
@@ -8962,7 +9013,10 @@ export function useController() {
       notifyLiveListeners(entry.id);
     }
     return true;
-  }, [disposeComposerProfileState, invalidateProviderStateForTab, notifyLiveListeners, releaseTranscriptState]);
+  }, [bumpSessionLoadSeq, disposeComposerProfileState, invalidateProviderStateForTab, notifyLiveListeners, releaseTranscriptState, resolveSecondaryTabId]);
+  useEffect(() => {
+    if (activeTabId) commitSingleSurfaceNavigation(activeTabId);
+  }, [activeTabId, activeState.bootHydrated, activeState.hydrating, activeState.hydrateError, activeState.backendActivationPending, commitSingleSurfaceNavigation]);
 
   const closeTab = useCallback(async (
     tabId: string,

@@ -1,5 +1,11 @@
 type Binding = { sessionPath?: string; sessionGeneration?: number };
 
+// Remote topic IDs are internal host/workspace/session routing keys. A cached
+// row can outlive its remote metadata, so keep the wire format as a guard.
+export function isRemoteTopicId(topicId?: string): boolean {
+  return Boolean(topicId?.includes("\u0000"));
+}
+
 // The desktop omits zero on the wire. Once a path is bound, missing is
 // generation zero, not permission to reuse a page from any generation.
 export function sameGeneration(a?: number, b?: number): boolean {

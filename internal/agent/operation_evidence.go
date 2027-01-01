@@ -60,8 +60,7 @@ func (a *Agent) evidenceObservationBoundary(ctx context.Context) uint64 {
 }
 
 // checkOperationEvidence asks the real writer what it is about to replace and
-// verifies that the model has seen that exact content in this turn, before the
-// batch boundary.
+// verifies that this turn's completed reads cover it at the supplied sequence.
 func (a *Agent) checkOperationEvidence(ctx context.Context, call provider.ToolCall, target tool.Tool, boundary uint64) evidenceCheck {
 	if a == nil || a.task.ledger == nil || target == nil {
 		return evidenceCheck{}
@@ -122,54 +121,57 @@ func (a *Agent) checkOperationEvidence(ctx context.Context, call provider.ToolCa
 	}
 	check.Target = info
 
-	if token := citedSourceToken(call.Arguments); token != "" {
-		return a.checkCitedSourceToken(call, check, info, token, boundary)
-	}
+	return a.matchOperationReads(call, boundary, check)
+}
+
+// matchOperationReads compares the already resolved target against the same
+// ledger boundary for both range edits and whole-file replacements.
+func (a *Agent) matchOperationReads(call provider.ToolCall, boundary uint64, check evidenceCheck) evidenceCheck {
+	info := check.Target
 	observations := a.eligibleObservations(info.Path, boundary)
-	if info.Snapshot != "" {
-		observations = slices.DeleteFunc(observations, func(o evidence.TextObservation) bool {
-			return o.Snapshot != info.Snapshot && (info.WholeFile || o.Snapshot != "")
-		})
+	observations = slices.DeleteFunc(observations, func(o evidence.TextObservation) bool {
+		return o.Absent || (info.WholeFile && o.WindowOnly)
+	})
+	token, lineRange := sourceTokenArgs(call.Arguments)
+	if lineRange && token == "" {
+		check.Reason, check.Missing = "source_token_unknown", info.Ranges
+		check.Recovery = "line_range edits require the source_token from read_file. Read the target range and cite its printed token."
+		return check
 	}
-	if info.WholeFile {
-		// tl2250: bash backfills and edit read-backs carry WindowOnly evidence.
-		// A whole-file replace keeps the pre-tl2250 bar — the model must have
-		// seen every line through a full read (or authored the file itself);
-		// #9994/#9995 stay untouched.
-		observations = slices.DeleteFunc(observations, func(o evidence.TextObservation) bool {
-			return o.WindowOnly
-		})
+	if token != "" {
+		if reason, recovery := validateSourceToken(observations, info, token); reason != "" {
+			check.Reason, check.Recovery, check.Missing = reason, recovery, info.Ranges
+			return check
+		}
 	}
 	if len(observations) == 0 {
 		check.Reason = "no_eligible_read"
 		check.Missing = info.Ranges
-		// tl1762: the dominant dead-end is the same-round trap — the model
-		// read the file in THIS round, retried immediately, and burned the
-		// retry budget on a rejection that will not lift until the round ends.
-		// Name the trap and the way out instead of restating the rule.
-		check.Recovery = fmt.Sprintf("read %s first, then retry — evidence is state-gated (tl1892): a read recorded earlier in this turn counts while the file is unchanged; stale or missing reads still block", info.Path)
+		check.Recovery = fmt.Sprintf("read the target lines of %s first, then retry. A completed read earlier in this turn counts after the last write while the file is unchanged", info.Path)
 		return check
 	}
-	if satisfied, missing := evidenceCoversTarget(observations, info); satisfied {
-		check.Satisfied = true
+	check.Satisfied, check.Missing = evidenceCoversTarget(observations, info)
+	if check.Satisfied {
+		if token != "" {
+			a.operations().NoteSourceToken(evidence.OperationID(call.Name, json.RawMessage(call.Arguments)), token)
+		}
 		return check
-	} else {
-		check.Missing = missing
 	}
 	check.Reason = "stale_or_partial_evidence"
-	// Task 859: the receipt names the reason, not just the rule. The dominant
-	// cause of staleness is the model's own earlier edit, so the guidance says
-	// so — a bare "re-read" invited the model to reword the same call instead
-	// of re-reading (the capability_id lesson).
-	check.Recovery = fmt.Sprintf("the file changed since your last read — usually by your own earlier edit; re-read the missing lines of %s, then retry against the current content", info.Path)
+	check.Recovery = fmt.Sprintf("the current content is not fully covered. Re-read the missing lines of %s, then retry", info.Path)
 	if info.WholeFile {
-		check.Recovery = "the file changed since your last read — usually by your own earlier edit; use read_file with intent=full and complete its pages before retrying the overwrite"
+		check.Recovery = "use read_file with intent=full and complete its pages before retrying the overwrite"
+	}
+	if lineRange {
+		check.Recovery += " with the new source_token required by line_range"
+	} else if token != "" {
+		check.Recovery += ". Cite the new source_token or omit source_token to check all eligible reads"
 	}
 	return check
 }
 
-// eligibleObservations returns the model-visible windows for path recorded
-// after the last write to it and before the frozen batch boundary.
+// eligibleObservations returns windows after the last successful write to this
+// path, up to the caller's boundary. Writers use the live ledger sequence.
 func (a *Agent) eligibleObservations(path string, boundary uint64) []evidence.TextObservation {
 	canonical := filepath.Clean(path)
 	writeIndex, hasWrite := a.task.ledger.LatestSuccessfulWriteIndex([]string{path})
@@ -286,9 +288,7 @@ func (a *Agent) currentFileHashes(ctx context.Context, path string) ([]string, b
 		if !ok {
 			return nil, false
 		}
-		for _, line := range window.Lines {
-			hashes = append(hashes, hashLine(line))
-		}
+		hashes = append(hashes, tool.LineHashes(window.Lines)...)
 		trailer := tool.ParseReadTrailer(out)
 		if !trailer.HasMore {
 			return hashes, true
@@ -730,6 +730,11 @@ func (a *Agent) blockedEvidenceOutcome(ctx context.Context, check evidenceCheck,
 		ops.Open(operationID, call.Name, []string{check.Path})
 	}
 	a.noteOperationFailure(operationID, d.Code, d)
+	if _, lineRange := sourceTokenArgs(call.Arguments); lineRange {
+		d.AllowedRecovery = slices.DeleteFunc(slices.Clone(d.AllowedRecovery), func(action string) bool {
+			return action == tool.RecoveryOmitSourceToken
+		})
+	}
 	msg := describeEvidence(check, call.Name)
 	if check.NativeError != nil {
 		msg = "error: " + check.NativeError.Error()

@@ -17,6 +17,7 @@ import (
 
 	"mvdan.cc/sh/v3/syntax"
 
+	"reasonix/internal/hook"
 	"reasonix/internal/i18n"
 	"reasonix/internal/jobs"
 	"reasonix/internal/proc"
@@ -549,8 +550,7 @@ func (b bash) foregroundRun(ctx context.Context, p bashParams, sh sandbox.Shell,
 	})
 }
 
-// postProcessForeground reaps lingering process-group members, classifies the
-// result into execution metadata, and appends the timeout escape-hatch hint.
+// postProcessForeground reaps stragglers, classifies the result and adds role-specific guidance.
 func postProcessForeground(ctx context.Context, p bashParams, sh sandbox.Shell, res shellrun.Result) (string, *tool.ShellExecution, error) {
 	ex := shellrun.DescriptorFromShell(sh)
 	// A foreground command that spawned a lingering child (e.g. `bazel run`'s
@@ -587,12 +587,12 @@ func postProcessForeground(ctx context.Context, p bashParams, sh sandbox.Shell, 
 	default:
 		ex.MutationRisk = tool.ShellMutationUnknown
 	}
-	// tl1978: a timed-out foreground call keeps the partial output it already
-	// produced (res.Combined flows through unchanged) and the error points at
-	// the escape hatches that exist: raise timeout (this call) or move the work
-	// to run_in_background, which has no foreground timeout.
 	if res.State == tool.ShellStateTimedOut && res.Err != nil {
-		res.Err = fmt.Errorf("%w\nTo allow more time, set the timeout argument (milliseconds, max 600000) on this call; or re-run with run_in_background=true — background jobs have no foreground timeout and their output stays readable via bash_output.", res.Err)
+		hint := "To allow more time, set the timeout argument (milliseconds, max 600000) on this call; or re-run with run_in_background=true — background jobs have no foreground timeout and their output stays readable via bash_output."
+		if hook.InSubagentContext(ctx) {
+			hint = "Use shorter foreground commands or ask the parent agent to handle the longer command."
+		}
+		res.Err = fmt.Errorf("%w\n%s", res.Err, hint)
 	}
 	return res.Combined, ex, res.Err
 }

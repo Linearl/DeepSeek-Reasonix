@@ -177,7 +177,7 @@ for (const locale of ["zh", "en", "zh-TW"]) {
     "settings.autopilotAskTimeout",
     "settings.autopilotAskAutoContinue",
     "settings.perfMonitor.heapHigh",
-    "settings.sessionStorage.v4",
+    "settings.sessionStorage.mode.v4_only",
     "settings.preapproveManagedPaths",
     "settings.activeTabResident",
     "settings.opencodeGoUsage",

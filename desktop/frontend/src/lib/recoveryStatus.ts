@@ -42,7 +42,8 @@ export function recoveryNextAttemptSeconds(recovery: RecoveryStatus, now: number
   return Math.max(0, Math.ceil(((recovery.next_attempt_at ?? now) - now) / 1000));
 }
 
-export function recoveryStatusText(t: Translator, retry: RecoveryRetry, now: number): string {
+// Omit the clock for a stable screen-reader announcement of the same retry lane.
+export function recoveryStatusText(t: Translator, retry: RecoveryRetry, now?: number): string {
   const r = retry.recovery;
   // Task 372 end state first: the budget window or the attempt cap refused
   // another round — name the termination instead of flipping to idle.
@@ -57,9 +58,11 @@ export function recoveryStatusText(t: Translator, retry: RecoveryRetry, now: num
   // tl1299：等待秒数走统一格式化（配额等待可长达小时级，裸秒不可读），
   // 三处 {seconds} 均为预格式化时长标签（"45秒"/"2小时3分钟"）。
   if (r?.quota_wait) {
+    if (now === undefined) return t("status.quotaWaitingAnnouncement");
     return t("status.quotaWaiting", { seconds: formatDurationLabel(recoveryNextAttemptSeconds(r, now), t) });
   }
   if (r?.queue) {
+    if (now === undefined) return t("status.queueAnnouncement");
     return t("status.queuing", { seconds: formatDurationLabel(recoveryNextAttemptSeconds(r, now), t) });
   }
   // In-window frame carrying the budget counts: the "auto-retried N (N/limit)"
@@ -68,6 +71,7 @@ export function recoveryStatusText(t: Translator, retry: RecoveryRetry, now: num
     return t("status.retryingBudget", { used: r.budget_used ?? retry.attempt, limit: r.budget_limit });
   }
   if (!r?.waiting) return t("status.retrying", { attempt: retry.attempt, max: retry.max });
+  if (now === undefined) return t(r.phase === "connect" ? "status.recoveryWaitTitleNetwork" : "status.recoveryWaitTitleProvider");
   const phase = t(r.phase === "connect" ? "status.recoveryNetwork" : "status.recoveryProvider");
   return t("status.recoveryWaiting", { seconds: formatDurationLabel(recoveryNextAttemptSeconds(r, now), t), phase });
 }

@@ -10,6 +10,7 @@ import { ProviderModelBatchTools } from "./ProviderModelBatchTools";
 export type ProviderModelDraft = {
   baseURL?: string;
   providerIdentity?: string;
+  stale?: boolean;
   providerName: string;
   candidates: string[];
   selected: string[];
@@ -22,6 +23,7 @@ export type ProviderModelDraft = {
 
 export function ProviderModelDraftPicker({
   draft,
+  editorDirty = false,
   busy,
   fetching,
   onToggle,
@@ -30,8 +32,10 @@ export function ProviderModelDraftPicker({
   onInvert,
   onCancel,
   onSave,
+  onRefresh,
 }: {
   draft: ProviderModelDraft;
+  editorDirty?: boolean;
   busy: boolean;
   fetching: boolean;
   onToggle: (model: string) => void;
@@ -40,6 +44,7 @@ export function ProviderModelDraftPicker({
   onInvert: (scope: string[]) => void;
   onCancel: () => void;
   onSave: () => void;
+  onRefresh?: () => void;
 }) {
   const t = useT();
   const [query, setQuery] = useState("");
@@ -59,7 +64,7 @@ export function ProviderModelDraftPicker({
   // tl2494: batch actions disable while the debounce or the deferred list is
   // still settling, so an in-flight query can never apply to the stale list.
   const batchPending = query !== debouncedQuery || deferredCandidates !== visibleCandidates;
-  const disabled = busy || fetching;
+  const disabled = busy || fetching || Boolean(draft.stale);
 
   return (
     <div className="provider-model-draft">
@@ -126,13 +131,24 @@ export function ProviderModelDraftPicker({
           <div className="provider-model-draft__empty">{t("settings.noMatchingCandidateModels")}</div>
         )}
       </div>
+      {(draft.stale || editorDirty) && (
+        <div className="provider-card-status provider-card-status--warn" role="alert">
+          {t(draft.stale ? "settings.modelDraftStale" : "settings.modelDraftDirty")}
+        </div>
+      )}
       <div className="provider-model-draft__actions">
-        <button type="button" className="btn btn--small" disabled={disabled} onClick={onCancel}>
+        <button type="button" className="btn btn--small" disabled={busy || fetching} onClick={onCancel}>
           {t("common.cancel")}
         </button>
-        <button type="button" className="btn btn--primary btn--small" disabled={disabled || draft.selected.length === 0} onClick={onSave}>
-          {t("settings.saveEnabledModels")}
-        </button>
+        {draft.stale ? (
+          <button type="button" className="btn btn--primary btn--small" disabled={busy || fetching || !onRefresh} onClick={onRefresh}>
+            {t(fetching ? "settings.fetchingModels" : "settings.fetchModels")}
+          </button>
+        ) : (
+          <button type="button" className="btn btn--primary btn--small" disabled={disabled || editorDirty || draft.selected.length === 0} onClick={onSave}>
+            {t("settings.saveEnabledModels")}
+          </button>
+        )}
       </div>
     </div>
   );

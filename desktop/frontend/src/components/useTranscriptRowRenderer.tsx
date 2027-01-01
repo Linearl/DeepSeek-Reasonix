@@ -22,6 +22,7 @@ import { ToolGroup } from "./ToolGroup";
 import { CompactionCard, DateSeparatorCard, HostProtocolNoticeCard, NoticeCard, PhaseCard, SteerCard } from "./TranscriptCards";
 import { isHostProtocolNoticeText } from "../lib/hostProtocolNotice";
 import { ExtensionCard } from "./ExtensionCard";
+import { HeartbeatReceiptRow } from "./HeartbeatReceiptScope";
 import { LiveAssistantMessage } from "./LiveAssistantMessage";
 
 type OpenTurnAction = { turn: number; menu: "summary" | "rewind" | "fork" };
@@ -140,7 +141,7 @@ export function useTranscriptRowRenderer({
         />;
       }
       case "process-header": return <ProcessFoldHeader
-        segment={row.segment} open={row.open}
+        segment={row.segment} open={row.open} tabId={tabId}
         onToggle={() => onFoldToggle(row.segment.key, row.open)}
         turnStartAt={row.segment.turnActive ? turnStartAt : undefined}
       />;
@@ -203,6 +204,7 @@ export function useTranscriptRowRenderer({
         />;
       }
       case "extension": return <ExtensionCard item={row.item} tabId={tabId} />;
+      case "heartbeat": return <HeartbeatReceiptRow receipt={row.receipt} />;
       case "turn-actions": {
         // tl1590-P2：行挂载不再要求 turn 非空——turn=null 的「只剩复制」行
         // 拿不到 checkpoint（无 rewind 目标，tl1571 fail-closed 的诚实形态）。

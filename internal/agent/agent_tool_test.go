@@ -441,7 +441,7 @@ func TestAgentDescriptionCarriesDelegationGuidance(t *testing.T) {
 func TestAgentDispatchHistoryBounded(t *testing.T) {
 	agentTool := NewAgentTool(nil, nil)
 	for i := 0; i < agentDispatchHistoryLimit+5; i++ {
-		agentTool.recordDispatch(fmtPrompt(i), "", false)
+		agentTool.recordDispatch(fmtPrompt(i), "", false, "")
 	}
 	agentTool.mu.Lock()
 	got := len(agentTool.history)
@@ -449,7 +449,7 @@ func TestAgentDispatchHistoryBounded(t *testing.T) {
 	if got != agentDispatchHistoryLimit {
 		t.Fatalf("history length = %d, want %d", got, agentDispatchHistoryLimit)
 	}
-	if notice := agentTool.recordDispatch(fmtPrompt(0), "", false); notice != "" {
+	if notice := agentTool.recordDispatch(fmtPrompt(0), "", false, ""); notice != "" {
 		t.Fatalf("evicted prompt must not trigger a notice, got %q", notice)
 	}
 }

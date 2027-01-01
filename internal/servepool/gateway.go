@@ -29,8 +29,9 @@ import (
 // /p/<project-id>/* requests are lazily spawned and reverse-proxied to the
 // project's 127.0.0.1 serve. All endpoints require the gateway bearer token.
 type Gateway struct {
-	mgr   *Manager
-	token string
+	mgr       *Manager
+	token     string
+	planUsage http.Handler // gateway only, set before the listener starts
 	// proxyMu guards proxy: handleProxy runs one goroutine per request, and a
 	// concurrent map read/write is a fatal runtime error no recover can catch
 	// (task 746 — virtuals on the same struct carry virtualMu; proxy was the
@@ -284,27 +285,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// browser content-type confusion from promoting any reflected value into
 	// script context.
 	rec.Header().Set("X-Content-Type-Options", "nosniff")
-	defer func() {
-		// Access log for the phone-connect/disconnect triage (2026-09-01
-		// desktop deaths): every request records method, path, status,
-		// duration, and remote address in the desktop rolling log.
-		// tl2219: append device-id (X-Reasonix-Device-Id, GC sends this on
-		// every request) when present so same-IP GC-vs-browser traffic is
-		// distinguishable; on 5xx also append the JSON "error" field from the
-		// buffered response body so the 503 reason ("project serve not ready",
-		// spawn failure text) is visible without guessing.
-		device := strings.TrimSpace(r.Header.Get(deviceIDHeader))
-		extra := ""
-		if device != "" {
-			extra += " device=" + device
-		}
-		if rec.status >= 500 {
-			if errMsg := extractErrorField(rec.bodySnapshot()); errMsg != "" {
-				extra += " error=" + strconv.Quote(errMsg)
-			}
-		}
-		log.Printf("[gateway] %s %s -> %d in %s remote=%s%s", r.Method, r.URL.Path, rec.status, time.Since(start).Round(time.Millisecond), r.RemoteAddr, extra)
-	}()
+	defer rec.logRequest(r, start)
 	// tl 1182: exact-match bus paths split BEFORE the gateway bearer check.
 	// The mounted bus authenticates with per-role tokens inside its handlers
 	// (fail-closed), so routing them through authorized() would 401 every
@@ -320,6 +301,10 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			g.busEvents.ServeHTTP(rec, r)
 		}
+		return
+	}
+	if isPlanPath(r.URL.Path) {
+		g.handlePlanRoute(rec, r)
 		return
 	}
 	if !g.authorized(r) {
@@ -401,65 +386,6 @@ func (g *Gateway) handleTabRoute(w http.ResponseWriter, r *http.Request) {
 		g.handleTabAction(w, r, tabID, action)
 	default:
 		http.NotFound(w, r)
-	}
-}
-
-// loggingResponseWriter captures the status code and buffers the response
-// body for the gateway access log. The buffer is bounded (64 KiB) and only
-// consulted on 5xx responses to extract the JSON "error" field — it is not
-// a general response-body logger. tl2219: 503 bodies ("project serve not
-// ready"/spawn error text) must land in the access log so remote-client
-// triage does not have to guess at the failure reason.
-type loggingResponseWriter struct {
-	http.ResponseWriter
-	status int
-	// bodyBuf accumulates Write() output (capped at accessLogBodyMax) so the
-	// deferred access log can parse out an error message on 5xx. It is written
-	// to the wrapped writer in full — this is a sidecar, not a filter.
-	bodyBuf bytes.Buffer
-}
-
-// accessLogBodyMax caps how much of a 5xx response body is buffered for
-// error-field extraction. 503 JSON error bodies here are one-line messages;
-// anything larger is truncated before parsing (see extractErrorField).
-const accessLogBodyMax = 64 << 10
-
-func (w *loggingResponseWriter) WriteHeader(status int) {
-	w.status = status
-	w.ResponseWriter.WriteHeader(status)
-}
-
-func (w *loggingResponseWriter) Write(p []byte) (int, error) {
-	if w.status == 0 {
-		w.status = http.StatusOK
-	}
-	if w.bodyBuf.Len() < accessLogBodyMax {
-		room := accessLogBodyMax - w.bodyBuf.Len()
-		if len(p) <= room {
-			w.bodyBuf.Write(p)
-		} else {
-			w.bodyBuf.Write(p[:room])
-		}
-	}
-	return w.ResponseWriter.Write(p)
-}
-
-// bodySnapshot returns the buffered response body (up to accessLogBodyMax).
-// Safe to call after the handler completes; the buffer is only written by the
-// single request goroutine that owns this ResponseWriter.
-func (w *loggingResponseWriter) bodySnapshot() string {
-	return w.bodyBuf.String()
-}
-
-// Flush forwards to the wrapped writer when it supports flushing. The MCP
-// streamable transport (mounted at /mcp, tl 1182) answers with SSE and
-// type-asserts http.Flusher on the handler's writer — without this proxy
-// the assertion fails against the logging wrapper and the client's
-// standalone SSE channel never completes its handshake, wedging session
-// close.
-func (w *loggingResponseWriter) Flush() {
-	if f, ok := w.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
 	}
 }
 
@@ -600,12 +526,11 @@ func (g *Gateway) handleSessionTarget(w http.ResponseWriter, r *http.Request, id
 	if !read && !virtualSessionOpRoute(r.Method, tail) && !(r.Method == http.MethodPost && tail == "effort") {
 		return false
 	}
-	q, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		http.Error(w, "malformed session query", http.StatusBadRequest)
+	q, valid := g.sessionSettingsQuery(w, r, tail)
+	if !valid {
 		return true
 	}
-	if !q.Has("session") {
+	if !q.Has("session") && !hasSettingsBinding(q) {
 		return false
 	}
 	path := strings.TrimSpace(q.Get("session"))
@@ -634,7 +559,7 @@ func (g *Gateway) handleSessionTarget(w http.ResponseWriter, r *http.Request, id
 		})
 		return true
 	}
-	return false
+	return g.gateSessionSettings(w, r, id, tail)
 }
 
 // handleVirtual serves the registered virtual routes inline, forwarding
@@ -1111,28 +1036,4 @@ func writeJSONStatus(w http.ResponseWriter, status int, v any) {
 	}
 	w.WriteHeader(status)
 	_, _ = w.Write(append(b, '\n'))
-}
-
-// deviceIDHeader is the per-request device identity header sent by GC on
-// every request (tl538). Mirrored from internal/serve (which owns the serve
-// side constant) so the gateway access log can attribute a request to a
-// device without importing the serve package.
-const deviceIDHeader = "X-Reasonix-Device-Id"
-
-// extractErrorField pulls the "error" string out of a JSON response body
-// ({"error":"..."} shape, the gateway's own 503/500 writeJSONStatus payloads).
-// Non-JSON input or a body without an "error" field returns "". The body is
-// already bounded by accessLogBodyMax; this only parses, never logs raw body.
-func extractErrorField(body string) string {
-	body = strings.TrimSpace(body)
-	if body == "" || !strings.HasPrefix(body, "{") {
-		return ""
-	}
-	var payload struct {
-		Error string `json:"error"`
-	}
-	if err := json.Unmarshal([]byte(body), &payload); err != nil {
-		return ""
-	}
-	return strings.TrimSpace(payload.Error)
 }

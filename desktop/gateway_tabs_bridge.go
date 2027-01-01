@@ -323,9 +323,15 @@ func (a *App) gatewayTabEntry(tabID string) (servepool.TabListEntry, bool) {
 // once instead of per tab.
 func (a *App) gatewayTabEntryWithRoster(tabID string, roster *organization.RosterProjection) (servepool.TabListEntry, bool) {
 	var entry servepool.TabListEntry
+	tab := a.tabByID(tabID)
+	if tab == nil {
+		return entry, false
+	}
+	// Keep the live controller and the tab's effort on the same side of a switch.
+	tab.TurnStartMu.Lock()
+	defer tab.TurnStartMu.Unlock()
 	a.mu.RLock()
-	tab := a.tabs[tabID]
-	if tab == nil || a.tabs[tab.ID] != tab {
+	if tab.ID != tabID || a.tabs[tabID] != tab {
 		a.mu.RUnlock()
 		return entry, false
 	}
@@ -337,6 +343,7 @@ func (a *App) gatewayTabEntryWithRoster(tabID string, roster *organization.Roste
 	root := tab.WorkspaceRoot
 	scope := tab.Scope
 	generation := tab.SessionGeneration
+	titleSource := tab.TopicTitleSource
 	a.mu.RUnlock()
 
 	var status control.RuntimeStatus
@@ -353,25 +360,35 @@ func (a *App) gatewayTabEntryWithRoster(tabID string, roster *organization.Roste
 	topicID := strings.TrimSpace(snap.TopicID)
 	group := roster.GroupTitle(ownerScope, ownerRoot, topicID)
 	org := roster.Project(ownerScope, ownerRoot, topicID)
-	effort := ""
-	if snap.Effort != nil {
-		effort = strings.TrimSpace(*snap.Effort)
-	}
 	approvalMode := strings.TrimSpace(snap.CurrentToolApprovalMode())
+	model := strings.TrimSpace(snap.Model)
+	owner := localReceiptOwner{tab: tab, ctrl: snap.Ctrl, path: snap.SessionPath, generation: generation, boundTabID: tabID}
+	live := phase == sessionRuntimeReady && snap.Ready && owner.controllerPathMatches()
+	if live {
+		model = strings.TrimSpace(snap.Ctrl.ModelRef())
+	}
+	protocol, revision, state := a.gatewaySettingsSnapshot(owner, live, snap.Effort)
 	return servepool.TabListEntry{
 		TabID:              tabID,
 		ProjectID:          a.gatewayProjectIDFor(scope, root),
 		WorkspaceRoot:      root,
 		Scope:              scope,
-		Effort:             effort,
+		ModelRef:           model,
+		Effort:             gatewayTabEffort(snap.Effort, live),
 		ApprovalMode:       approvalMode,
+		SettingsBound:      protocol != 0,
+		SettingsProtocol:   protocol,
+		ApprovalRevision:   revision,
+		EffortState:        state,
+		CollaborationMode:  snap.CollaborationMode(),
+		Autopilot:          snap.Autopilot,
 		TopicID:            snap.TopicID,
 		SessionName:        sessionName,
 		SessionPath:        snap.SessionPath,
 		BindVersion:        tabBindVersion(generation),
-		Title:              tab.TopicTitle,
-		DesktopLabel:       tab.TopicTitle,
-		DesktopLabelSource: tab.TopicTitleSource,
+		Title:              snap.TopicTitle,
+		DesktopLabel:       snap.TopicTitle,
+		DesktopLabelSource: titleSource,
 		Group:              group,
 		Organization:       org,
 		Phase:              string(phase),
@@ -462,6 +479,9 @@ func (a *App) gatewayTabOpen(req servepool.TabOpenRequest) servepool.TabBridgeRe
 		if resolved := a.servePool.Root(projectID); resolved != "" {
 			root = resolved
 		}
+	}
+	if req.ExpectedTabID != "" || req.ExpectedBindVersion != "" {
+		return openBoundGatewayTab(a, req, scope, root)
 	}
 	if scope != "project" {
 		scope = "global"

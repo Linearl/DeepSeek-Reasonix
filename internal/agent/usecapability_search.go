@@ -1,13 +1,16 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"reasonix/internal/capability"
 	"reasonix/internal/plugin"
@@ -28,25 +31,29 @@ type capabilitySearchResult struct {
 	// Task 953 (group surface on): hits inside a disclosed group additionally
 	// carry the group id and a copyable call hint so the model never has to
 	// guess the envelope shape.
-	Group     string `json:"group,omitempty"`
-	GroupID   string `json:"group_id,omitempty"`
-	GroupCard string `json:"group_card,omitempty"`
-	CallHint  string `json:"call_hint,omitempty"`
-	score     int
+	Group             string   `json:"group,omitempty"`
+	GroupID           string   `json:"group_id,omitempty"`
+	GroupCard         string   `json:"group_card,omitempty"`
+	CallHint          string   `json:"call_hint,omitempty"`
+	RequiredArguments []string `json:"required_arguments,omitempty"`
+	OfferCondition    string   `json:"offer_condition,omitempty"`
+	score             int
 }
 
 // searchCapabilities ranks the in-memory catalog and schema cache only. It is
 // deliberately incapable of starting an MCP server or issuing tools/list.
 // Segment timing rides slog.Debug (task 660) so a slow search can be
 // decomposed in the field without changing results.
-func (t *UseCapabilityTool) searchCapabilities(query string, limit int) (string, int, error) {
+func (t *UseCapabilityTool) searchCapabilities(ctx context.Context, query string, limit int) (string, int, error) {
 	started := time.Now()
 	if limit == 0 {
 		limit = 5
 	}
 	query = strings.TrimSpace(query)
 	queryNorm := normalizeSearchText(query)
-	queryTokens := searchTokens(query)
+	queryTokens := strings.Fields(queryNorm)
+	allowed, restricted := ctx.Value(searchAllowlistKey{}).(map[string]bool)
+	targets := t.builtinSearchTargets(query, queryNorm)
 	cat := t.currentCatalog()
 	catalogMs := time.Since(started).Milliseconds()
 
@@ -62,9 +69,24 @@ func (t *UseCapabilityTool) searchCapabilities(query string, limit int) (string,
 	scored := 0
 	results := make([]capabilitySearchResult, 0, len(cat.Entries))
 	for _, entry := range cat.Entries {
-		arguments, schemaText := t.capabilitySchemaSearchData(entry, mcpSchemas, skillContracts)
-		document := strings.Join([]string{entry.ID, entry.Name, entry.Source, entry.ToolName, entry.Description, schemaText}, " ")
-		score := capabilitySearchScore(entry, document, queryNorm, queryTokens)
+		if queryNorm == "" {
+			break
+		}
+		if (restricted && !allowed[entry.ID]) || !t.searchEntryVisible(&entry) {
+			continue
+		}
+		match, score, ok := matchBuiltinSearchTarget(entry, query, targets)
+		if !ok {
+			continue
+		}
+		arguments, schemaText, available := t.capabilitySchemaSearchData(entry, match.action, mcpSchemas, skillContracts)
+		if !available {
+			continue
+		}
+		if score == 0 {
+			document := strings.Join([]string{entry.ID, entry.Name, entry.Source, entry.ToolName, entry.Description, schemaText}, " ")
+			score = capabilitySearchScore(entry, document, queryNorm, queryTokens)
+		}
 		if score == 0 {
 			continue
 		}
@@ -79,29 +101,20 @@ func (t *UseCapabilityTool) searchCapabilities(query string, limit int) (string,
 			Arguments:    arguments,
 			score:        score,
 		}
-		// Task 953 (always on since tl2179 — 开关退役): attach group
-		// membership + a copyable call hint. The lookup is pure metadata
-		// against the frozen group table — no runtime objects, no per-hit
-		// catalog scans. Runs before the 955 attribution below so the
-		// mechanism-layer Group/GroupCard (key + bare card id) stay
-		// authoritative on the merged surface.
-		if group, ok := groupForTool(entry.Name); ok {
-			result.Group = group.Title
-			result.GroupID = "tool:group/" + group.Key
-			result.GroupCard = "inspect " + result.GroupID
-			result.CallHint = fmt.Sprintf(`{"action":"call","capability_id":%q,"arguments":{ ...the tool's own parameters... }}`, entry.ID)
-		}
-		// Task 955: search hits on group members carry their group
-		// attribution so a lost model can walk hit → group card → member
-		// table without a second search. Group rows point at themselves.
-		// This runs last so the merged Group/GroupCard keep the 955
-		// mechanism-layer values (group key + bare "tool:group/<key>" id).
 		if entry.Kind == capability.KindGroup {
 			result.Group = entry.Name
 			result.GroupCard = entry.ID
 		} else if entry.Group != "" {
 			result.Group = entry.Group
 			result.GroupCard = capability.GroupID(entry.Group)
+		}
+		if match.purpose != "" {
+			result.Description = match.purpose
+		}
+		if match.action != "" {
+			if err := t.describeSearchAction(&result, match, query); err != nil {
+				return "", 0, err
+			}
 		}
 		results = append(results, result)
 	}
@@ -117,8 +130,11 @@ func (t *UseCapabilityTool) searchCapabilities(query string, limit int) (string,
 	if len(results) > limit {
 		results = results[:limit]
 	}
+	for i := range results {
+		t.attachSearchGroup(&results[i])
+	}
 	note := "Local catalog search only; no MCP process, network request, or tools/list call was made. Inspect one exact capability_id before calling when its argument contract is unfamiliar."
-	note += " Hits inside a capability group carry group/group_id (group card: inspect tool:group/<name>) and a copy-paste call_hint."
+	note += " Group cards use inspect tool:group/<name>. Replace placeholders in call_hint with real values and check offer_condition before calling."
 	payload := struct {
 		Query   string                   `json:"query"`
 		Results []capabilitySearchResult `json:"results"`
@@ -141,6 +157,35 @@ func (t *UseCapabilityTool) searchCapabilities(query string, limit int) (string,
 		"total_ms", time.Since(started).Milliseconds(),
 	)
 	return string(b), len(results), err
+}
+
+// Only render hints for returned tools. For an unspecified action or an
+// unknown contract, inspect is a valid next step and avoids guessing a call.
+func (t *UseCapabilityTool) attachSearchGroup(hit *capabilitySearchResult) {
+	if hit.Kind != string(capability.KindTool) {
+		return
+	}
+	group, ok := groupForTool(hit.Name)
+	if !ok {
+		return
+	}
+	hit.GroupID = capability.GroupID(group.Key)
+	if hit.Group == "" {
+		hit.Group = group.Title
+		hit.GroupCard = "inspect " + hit.GroupID
+	}
+	if hit.CallHint != "" {
+		return
+	}
+	hit.CallHint = fmt.Sprintf(`{"action":"inspect","capability_id":%q}`, hit.CapabilityID)
+	if slices.Contains(hit.Arguments, "action") {
+		return
+	}
+	if target, ok := t.registry.Get(hit.Name); ok {
+		if example := minimalValidExample(target); example != "" {
+			hit.CallHint = fmt.Sprintf(`{"action":"call","capability_id":%q,"arguments":%s}`, hit.CapabilityID, example)
+		}
+	}
 }
 
 // skillContractIndex resolves every skill argument contract with ONE provider
@@ -190,20 +235,30 @@ func capabilitySearchScore(entry capability.Entry, document, queryNorm string, q
 			continue
 		}
 		switch {
-		case containsSearchToken(id, token):
+		case strings.Contains(id, token):
 			score += 300
-		case containsSearchToken(name, token):
+		case strings.Contains(name, token):
 			score += 200
-		case containsSearchToken(doc, token):
+		case strings.Contains(doc, token):
 			score += 80
 		}
 	}
 	return score
 }
 
-func (t *UseCapabilityTool) capabilitySchemaSearchData(entry capability.Entry, mcpSchemas map[string]plugin.CachedTool, skillContracts map[string]tool.CapabilityArgumentContract) ([]string, string) {
+func (t *UseCapabilityTool) capabilitySchemaSearchData(entry capability.Entry, action string, mcpSchemas map[string]plugin.CachedTool, skillContracts map[string]tool.CapabilityArgumentContract) ([]string, string, bool) {
 	var schema json.RawMessage
-	if entry.Kind == capability.KindMCPTool {
+	if entry.Kind == capability.KindTool {
+		if t.registry == nil {
+			return nil, "", false
+		}
+		name := registryToolNameForEntry(entry)
+		target, ok := t.registry.Get(name)
+		if !ok || entry.ID != "tool:"+name {
+			return nil, "", false
+		}
+		schema = target.Schema()
+	} else if entry.Kind == capability.KindMCPTool {
 		server, raw, err := parseMCPCapabilityID(entry.ID)
 		if err == nil {
 			if cached, ok := mcpSchemas[server+"\x00"+raw]; ok {
@@ -218,16 +273,9 @@ func (t *UseCapabilityTool) capabilitySchemaSearchData(entry capability.Entry, m
 		} else if contract, ok := t.capabilityArgumentContract(entry.ID); ok {
 			schema = contract.Schema
 		}
-	} else if t.registry != nil {
-		name := strings.TrimSpace(entry.ToolName)
-		if name == "" {
-			name = strings.TrimSpace(strings.TrimPrefix(entry.ID, "tool:"))
-		}
-		if target, ok := t.registry.Get(name); ok {
-			schema = target.Schema()
-		}
 	}
-	return schemaSearchData(schema)
+	names, text, actions := schemaSearchData(schema)
+	return names, text, action == "" || slices.Contains(actions, any(action))
 }
 
 // mcpSearchSchemaIndex takes one local snapshot per search. The old per-entry
@@ -287,15 +335,15 @@ func (t *UseCapabilityTool) mcpSearchSchemaIndex() map[string]plugin.CachedTool 
 	return index
 }
 
-func schemaSearchData(raw json.RawMessage) ([]string, string) {
+func schemaSearchData(raw json.RawMessage) ([]string, string, []any) {
 	var root struct {
 		Properties map[string]struct {
-			Type        any    `json:"type"`
+			Enum        []any  `json:"enum"`
 			Description string `json:"description"`
 		} `json:"properties"`
 	}
 	if json.Unmarshal(raw, &root) != nil || len(root.Properties) == 0 {
-		return nil, ""
+		return nil, "", nil
 	}
 	names := make([]string, 0, len(root.Properties))
 	parts := make([]string, 0, len(root.Properties))
@@ -307,7 +355,7 @@ func schemaSearchData(raw json.RawMessage) ([]string, string) {
 		property := root.Properties[name]
 		parts = append(parts, name+" "+property.Description)
 	}
-	return names, strings.Join(parts, " ")
+	return names, strings.Join(parts, " "), root.Properties["action"].Enum
 }
 
 func (t *UseCapabilityTool) capabilityArgumentContract(id string) (tool.CapabilityArgumentContract, bool) {
@@ -392,14 +440,6 @@ func (t *UseCapabilityTool) localMCPTool(server, raw string) (plugin.CachedTool,
 	return plugin.CachedTool{}, source, false
 }
 
-func searchTokens(value string) []string {
-	normalized := normalizeSearchText(value)
-	if normalized == "" {
-		return nil
-	}
-	return strings.Fields(normalized)
-}
-
 func normalizeSearchText(value string) string {
 	var b strings.Builder
 	var previous rune
@@ -417,19 +457,14 @@ func normalizeSearchText(value string) string {
 	return strings.Join(strings.Fields(b.String()), " ")
 }
 
-func containsSearchToken(document, token string) bool {
-	for candidate := range strings.FieldsSeq(document) {
-		if candidate == token || strings.Contains(candidate, token) {
-			return true
-		}
-	}
-	return false
-}
-
 func truncateSearchDescription(value string) string {
 	value = strings.TrimSpace(value)
 	if len(value) <= 240 {
 		return value
 	}
-	return value[:237] + "..."
+	cut := 237
+	for cut > 0 && !utf8.RuneStart(value[cut]) {
+		cut--
+	}
+	return value[:cut] + "..."
 }

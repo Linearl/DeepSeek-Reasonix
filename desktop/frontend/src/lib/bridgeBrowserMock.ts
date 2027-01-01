@@ -3052,6 +3052,10 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
       if (!entry) throw new Error(`MCP Registry has no server named ${JSON.stringify(registryName)}`);
       return entry;
     },
+    async SkillUsage() {
+      const now = Date.now();
+      return { started: now, since: now, last: now, now, version: "preview", gap: 0, unattributed: 0, items: [] };
+    },
     async SkillsSettings() {
       return {
         skills: capSkills.map((s) => ({ ...s })),
@@ -5102,6 +5106,8 @@ export function makeMockApp(hooks: { emit: (e: WireEvent) => void; emitUpdater: 
     async HeartbeatReloadTasks() { return mockHeartbeatTasks; },
     async HeartbeatSaveTasks(tasks: unknown) { mockHeartbeatTasks = Array.isArray(tasks) ? tasks : []; },
     async HeartbeatReloadConfig() { return { revision: mockHeartbeatRevision, etag: `mock-${mockHeartbeatRevision}`, tasks: mockHeartbeatTasks }; },
+    async HeartbeatGetTask() { throw new Error("heartbeat task unavailable"); },
+    async HeartbeatUpdateTask() { throw new Error("heartbeat task unavailable"); },
     async HeartbeatSaveConfig(update: unknown) {
       const tasks = (update as { tasks?: unknown[] } | null)?.tasks;
       mockHeartbeatTasks = Array.isArray(tasks) ? tasks : [];

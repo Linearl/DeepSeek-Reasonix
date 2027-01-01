@@ -57,12 +57,19 @@ type TabListEntry struct {
 	// ProjectID is the serve-pool id for the tab's workspace root ("global"
 	// for global-scope tabs; empty when the root is not registered in the
 	// pool — the tab still lists, history just cannot be proxied by pool id).
-	ProjectID     string `json:"projectId,omitempty"`
-	WorkspaceRoot string `json:"workspaceRoot,omitempty"`
-	Scope         string `json:"scope,omitempty"` // "project" | "global"
-	Effort        string `json:"effort,omitempty"`
-	ApprovalMode  string `json:"approvalMode,omitempty"`
-	TopicID       string `json:"topicId,omitempty"`
+	ProjectID         string `json:"projectId,omitempty"`
+	WorkspaceRoot     string `json:"workspaceRoot,omitempty"`
+	Scope             string `json:"scope,omitempty"`    // "project" | "global"
+	ModelRef          string `json:"modelRef,omitempty"` // exact session ref, independent of the project default
+	Effort            string `json:"effort,omitempty"`
+	ApprovalMode      string `json:"approvalMode,omitempty"`
+	SettingsBound     bool   `json:"settingsBound"`              // session + expectedTabId + expectedBindVersion can target this controller
+	SettingsProtocol  int    `json:"settingsProtocol,omitempty"` // v2 enforces inbox expectations and conditional policy writes
+	ApprovalRevision  string `json:"approvalRevision,omitempty"`
+	EffortState       string `json:"effortState,omitempty"`
+	CollaborationMode string `json:"collaborationMode,omitempty"`
+	Autopilot         bool   `json:"autopilot"`
+	TopicID           string `json:"topicId,omitempty"`
 	// SessionName is the transcript base name (path minus dir and .jsonl) —
 	// the same name serve's /sessions rows carry, so GC can join tab rows
 	// with full-session browsing rows.
@@ -129,6 +136,9 @@ type TabOpenRequest struct {
 	WorkspaceRoot string `json:"workspaceRoot,omitempty"`
 	TopicID       string `json:"topicId,omitempty"`
 	SessionPath   string `json:"sessionPath,omitempty"`
+	// Echo both fields from /tabs to wake only that existing binding.
+	ExpectedTabID       string `json:"expectedTabId,omitempty"`
+	ExpectedBindVersion string `json:"expectedBindVersion,omitempty"`
 	// DeviceID is filled by the gateway from the X-Reasonix-Device-Id
 	// header (tl2219), never by the client body — the audit identity rides
 	// the transport, not the payload.
@@ -243,13 +253,30 @@ func (g *Gateway) handleTabsOpen(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	var req TabOpenRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	// Only omission selects legacy open. Empty or null expectations must
+	// never silently widen a targeted wake to a path-based open.
+	var wire struct {
+		TabOpenRequest
+		ExpectedTabID       json.RawMessage `json:"expectedTabId"`
+		ExpectedBindVersion json.RawMessage `json:"expectedBindVersion"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&wire); err != nil {
 		writeJSONStatus(w, http.StatusBadRequest, map[string]string{
 			"error": "invalid JSON body",
 			"code":  "invalid_body",
 		})
 		return
+	}
+	req := wire.TabOpenRequest
+	if wire.ExpectedTabID != nil || wire.ExpectedBindVersion != nil {
+		if json.Unmarshal(wire.ExpectedTabID, &req.ExpectedTabID) != nil || json.Unmarshal(wire.ExpectedBindVersion, &req.ExpectedBindVersion) != nil ||
+			strings.TrimSpace(req.ExpectedTabID) == "" || strings.TrimSpace(req.ExpectedBindVersion) == "" {
+			writeJSONStatus(w, http.StatusBadRequest, map[string]string{
+				"error": "expectedTabId and expectedBindVersion must be non-empty strings supplied together",
+				"code":  "missing_target_identity",
+			})
+			return
+		}
 	}
 	// The audit identity rides the transport header (tl2219), never the
 	// client-controlled body.

@@ -43,5 +43,6 @@ func PlannerToolRegistry(parent *tool.Registry) *tool.Registry {
 			}
 		}
 	}
+	bindCapabilitySearchScope(sub, searchPlanner)
 	return sub
 }

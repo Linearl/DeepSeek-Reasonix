@@ -122,7 +122,8 @@ type ReadPathResolver interface {
 
 type fullReadSnapshotKey struct{}
 
-// WithFullReadSnapshot is host-only intent for a full task's continuation.
+// WithFullReadSnapshot requests a bounded content identity for write evidence
+// or a full task's continuation. It does not change the requested coverage.
 func WithFullReadSnapshot(ctx context.Context) context.Context {
 	return context.WithValue(ctx, fullReadSnapshotKey{}, true)
 }
@@ -140,6 +141,16 @@ type ReadWindow struct {
 // Range returns the zero-based half-open interval the window covers.
 func (w ReadWindow) Range() ReadRange {
 	return ReadRange{Start: w.StartLine - 1, End: w.StartLine - 1 + len(w.Lines)}
+}
+
+// LineHashes fingerprints decoded, unnumbered lines in their original order.
+func LineHashes(lines []string) []string {
+	hashes := make([]string, len(lines))
+	for i, line := range lines {
+		sum := sha256.Sum256([]byte(line))
+		hashes[i] = hex.EncodeToString(sum[:])
+	}
+	return hashes
 }
 
 // ParseReadWindow extracts the contiguous `   42→text` window from a reader's

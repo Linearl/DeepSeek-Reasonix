@@ -1,6 +1,6 @@
 # WIP-NOTES tl2296 波1（2026-12-17 终态更新）
 
-（根目录 `WIP-NOTES.md` 是 tl1902 已完结留档 tracked 文件，不覆盖；本件为 tl2296 专锚。）
+（归档目录 `./WIP-NOTES.md` 是 tl1902 已完结留档 tracked 文件，不覆盖；本件为 tl2296 专锚。）
 
 **终态**：本地交付支=`feat-tl2296w1-pure`（origin/main-v2-stable b17d5a4ee7 + cherry-pick 四 commit：cded407cd9 barrier+登记 / 118e4a7e8c 随件修正 / 3d61b60c40 本锚 / 3a0051e52e repolint 基线外科吸收），推送到远端 `feat-tl2296w1`。旧 sha 66e9af3480/05f51871b2 内容与新支逐字节等价（diff 空）；历史废支 `feat-tl2296w1`（旧合并树）与 `feat-tl2296w1-rebased-backup`（重放中间态）留本机未删，滚合会话确认后可清。
 

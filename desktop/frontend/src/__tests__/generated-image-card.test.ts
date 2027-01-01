@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveGeneratedImagePaths } from "../lib/viewedImage";
+import { resolveGeneratedImagePaths, resolveToolImages } from "../lib/viewedImage";
 
 let passed = 0;
 let failed = 0;
@@ -53,11 +53,17 @@ eq(
 
 const testDir = dirname(fileURLToPath(import.meta.url));
 const toolCardSource = readFileSync(resolve(testDir, "../components/ToolCard.tsx"), "utf8");
-eq(toolCardSource.includes('item.name === "generate_image" ? resolveGeneratedImagePaths(effectiveOutput) : []'), true, "ToolCard parses generated-image paths only for generate_image");
-eq(toolCardSource.includes('t("tool.generatedImages", { n: generatedImagePaths.length })'), true, "the render block titles with the generated-images count key");
-eq(toolCardSource.includes("<ViewedImageLazy paths={generatedImagePaths} tabId={tabId} />"), true, "the render block rides the shared ViewedImageLazy channel");
-// Break-on-red: removing the ToolCard render block turns the three wiring
-// assertions above red; removing the parser turns every case above red.
+const gallerySource = readFileSync(resolve(testDir, "../components/ToolImageGallery.tsx"), "utf8");
+const result = { kind: "tool", id: "gen", name: "generate_image", status: "done", readOnly: false,
+  args: "{}", output: "generated-image: saved.png" } as const;
+eq(resolveToolImages(result), { kind: "generated", paths: ["saved.png"] }, "successful generate_image supplies the large gallery");
+eq(resolveToolImages({ ...result, name: "bash" }), undefined, "output markers alone cannot create a gallery");
+eq(toolCardSource.includes("<ToolImageGallery {...images} tabId={tabId} />"), true, "ToolCard forwards the current tab to the gallery");
+eq(gallerySource.includes('t(generated ? "tool.generatedImages" : "tool.viewedImages", { n: paths.length })'), true, "gallery uses the generated count key");
+eq(gallerySource.includes("<ViewedImageLazy paths={paths} tabId={tabId} />"), true, "the gallery rides the shared lazy channel");
+const styles = readFileSync(resolve(testDir, "../styles.css"), "utf8");
+eq(/\.tool__generated-images \.tool__viewed-image img\s*\{[^}]*height: auto;[^}]*max-height: min\(60vh, 560px\)/.test(styles), true, "generated images keep their aspect ratio within the viewport");
+eq(/\.tool__viewed-image-grid\s*\{[^}]*display: flex;[^}]*overflow-x: auto;/.test(styles), true, "viewed thumbnails stay in a horizontally scrollable strip");
 
 const localesDir = resolve(testDir, "../locales");
 for (const locale of ["en", "zh", "zh-TW"]) {

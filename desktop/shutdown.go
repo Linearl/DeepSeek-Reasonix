@@ -1,12 +1,41 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"os"
+	"sync"
 	"time"
 
+	"reasonix/internal/agent"
+	"reasonix/internal/config"
+	"reasonix/internal/control"
 	"reasonix/internal/plannedexit"
+	"reasonix/internal/skill"
+	"reasonix/internal/stats"
 )
+
+// Give each independent queue the full exit budget.
+func flushDesktopWrites(saveTabs func(time.Duration) bool) {
+	const budget = 250 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
+	defer cancel()
+	dir := config.StatsDir()
+	var drains sync.WaitGroup
+	drains.Go(func() {
+		if !saveTabs(budget) {
+			slog.Warn("desktop: tab snapshot flush timed out")
+		}
+	})
+	drains.Go(func() {
+		if err := skill.FlushUsage(ctx, dir); err != nil {
+			slog.Warn("desktop: skill usage flush incomplete", "err", err)
+		}
+	})
+	_ = stats.Flush(ctx, dir)
+	_ = flushDesktopDerivedCatalogs(ctx)
+	drains.Wait()
+}
 
 // shutdownWatchdogTimeout bounds teardown so a wedged body() can never keep
 // the old process alive (task 272 incident ①): the launcher waits
@@ -25,12 +54,84 @@ var shutdownWatchdogTimeout = 20 * time.Second
 // launcher restarted the app under the user mid-send ("发信无反应"). Now the
 // per-tab step is bounded: past this budget the tab is abandoned (its
 // snapshot goroutine keeps running detached — the process exits shortly
-// after, so the leak dies with it), the lease is still released, and the
+// after, so the leak dies with it), its lease stays with the writer, and the
 // remaining tabs get their normal teardown. The global
 // shutdownWatchdogTimeout stays as the backstop for wedges outside this loop
 // (runtime locks, shared hosts) and for many wedged tabs whose combined
 // budgets still exceed it.
 var shutdownTabCloseTimeout = 5 * time.Second
+
+type shutdownItem struct {
+	tab        *WorkspaceTab
+	ctrl       control.SessionAPI
+	readOnly   bool
+	lease      *agent.SessionLease
+	generation uint64
+}
+
+func (it shutdownItem) snapshotAndClose(a *App) bool {
+	if it.ctrl == nil {
+		it.tab.SaveMu.Lock()
+		defer it.tab.SaveMu.Unlock()
+		return !it.tab.Saving && !it.tab.SaveAgain && it.tab.SaveFailures == 0
+	}
+	a.quiesceTabAutosave(it.tab)
+	var err error
+	if !it.readOnly {
+		err = it.ctrl.SnapshotForShutdown()
+		if err != nil {
+			slog.Warn("desktop: shutdown snapshot failed", "tab", it.tab.ID, "err", err)
+		}
+	}
+	it.ctrl.Close()
+	// Close cancels a running turn but need not wait for the writer to exit.
+	return err == nil && (it.tab.SessionLeaseRuntimeKey() == "" ||
+		(!controllerHasActiveRuntimeWork(it.ctrl) && !it.ctrl.SessionHasUnsavedChanges()))
+}
+
+func (it shutdownItem) releaseLease(a *App) bool {
+	tab := it.tab
+	key := tab.SessionLeaseRuntimeKey()
+	if key == "" {
+		return true
+	}
+	if !agent.SessionLeaseHeldByCurrentRuntime(key) || sessionYieldActiveForTab(tab) {
+		return false
+	}
+	// A committed recovery branch moves the same controller to a new path.
+	// Never follow a successor generation acquired on the original path.
+	recovered := it.lease == nil || sessionRuntimeKey(it.lease.Path()) != key
+	if recovered {
+		if it.ctrl == nil || sessionRuntimeKey(it.ctrl.SessionPath()) != key {
+			return false
+		}
+		entry, _ := trackedSessionLeaseEntry(key)
+		it.lease = entry.Lease
+	}
+	a.mu.RLock()
+	valid := tab.Ctrl == it.ctrl && tab.BuildDone == nil && (tab.SessionGeneration != it.generation) == recovered
+	if it.ctrl == nil {
+		valid = valid && !tab.Ready && a.zombieLeaseHolderLocked(tab, key)
+	}
+	if !valid || !tab.SessionLeaseMu.TryLock() {
+		a.mu.RUnlock()
+		return false
+	}
+	lease := tab.SessionLease
+	if lease != nil && lease == it.lease {
+		tab.SessionLease = nil
+		tab.StoreSessionLeaseRuntimeKey("")
+	}
+	tab.SessionLeaseMu.Unlock()
+	a.mu.RUnlock()
+	if lease == nil || lease != it.lease {
+		return false
+	}
+	if !a.returnTakeoverLeaseForShutdown(lease) {
+		lease.Release()
+	}
+	return true
+}
 
 // shutdownStepBounded runs step on its own goroutine and reports whether it
 // finished within budget. On timeout the step keeps running detached — used
@@ -116,10 +217,6 @@ func completeDesktopShutdown(tracker *desktopLifecycleTracker, body func()) {
 	tracker.clean()
 }
 
-
-
 // shutdownRetireSuperseded is a seam for tests (task 763): shutdownBody's
 // retire-superseded call, indirected like restartQuit/versionSwitchQuit.
 var shutdownRetireSuperseded = archiveSupersededPendingUpdateAfterReady
-
-

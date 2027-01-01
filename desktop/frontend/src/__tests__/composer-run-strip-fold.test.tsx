@@ -378,6 +378,10 @@ console.log("\ncomposer run strip fold memory + inline measure (tl1508b 修①)"
   });
   eq(reserved(card), "56px", "AC4: measured wrapped strip (offsetHeight 56) raises the reservation to 56px");
 
+  mockOffsetHeight(strip!, 92);
+  await act(async () => { fireResize(strip!); });
+  eq(reserved(card), "92px", "large text and a third line must not displace the input actions");
+
   // 宽度突变路径（窗口 resize → 共用 rAF update）同样重测。
   mockOffsetHeight(strip!, 30);
   await act(async () => {

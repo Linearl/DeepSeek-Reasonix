@@ -440,4 +440,11 @@ var pendingStateManifest = []pendingStateEntry{
 	// tl2625 补登：后台启动回执里的状态字（queued|running 标签，即用即弃），
 	// 非内存待落盘态，同 Status.* 判例。
 	{"internal\\agent\\task_background.go", "backgroundStartReceipt.Queued", dispPersistedElsewhere, "回执状态字（状态标签投影），非内存待落盘态"},
+	// 包173 滚合补登（tl2613 技能统计支带入，基线 01bc9a25a2 门禁同红——合并
+	// 漏登记，非本次三支引入）：usageWriter 是每会话一条有序写队列，worker
+	// 逐条 execute 落 SQLite；FlushUsage 注释即「the shutdown barrier」，
+	// 桌面/CLI 退出链都有显式 flush 点。flushed 是队列事件上的完成信号
+	// chan（drain 后 close 应答同步调用方），非内存待落盘态。
+	{"internal\\skill\\usage_writer.go", "usageWriter.queue", dispShutdownFlush, "tl2613 技能统计写队列：逐条 execute 落 SQLite，FlushUsage 关机屏障兜底"},
+	{"internal\\skill\\usage_writer.go", "usageWrite.flushed", dispPersistedElsewhere, "完成信号 chan（drain 后 close 应答），非内存待落盘态"},
 }

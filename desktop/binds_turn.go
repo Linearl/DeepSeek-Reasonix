@@ -719,7 +719,7 @@ func (a *App) EnqueueInboxFollowupForTarget(target InboxTargetView, display, sub
 // structurally (the same convention as the /p/<id>/inbox gate). The target
 // verification contract is identical — the FINAL enqueue point re-captures
 // the target and rejects any drift; a remote tab keeps its route fencing.
-func (a *App) enqueueInboxFollowupForTargetSource(target InboxTargetView, display, submit string, invocations []InvocationRequest, key, source string) (InboxReceiptView, error) {
+func (a *App) enqueueInboxFollowupForTargetSource(target InboxTargetView, display, submit string, invocations []InvocationRequest, key, source string, settings ...inboxExpectedSettings) (InboxReceiptView, error) {
 	if strings.TrimSpace(key) == "" {
 		return InboxReceiptView{}, inboxNotSubmitted(fmt.Errorf("idempotency key required"))
 	}
@@ -734,11 +734,10 @@ func (a *App) enqueueInboxFollowupForTargetSource(target InboxTargetView, displa
 	}
 	a.runtimeAdmissionMu.RLock()
 	defer a.runtimeAdmissionMu.RUnlock()
-	current, err := a.captureInboxTarget(target.TabID, target.SessionPath)
-	if err != nil || current != target {
+	ctrl, release, err := lockLocalInboxController(a, target, settings...)
+	if errors.Is(err, control.ErrInboxSessionChanged) {
 		return InboxReceiptView{}, inboxNotSubmitted(control.ErrInboxSessionChanged)
 	}
-	ctrl, err := a.inboxCtrl(target.TabID)
 	if err != nil {
 		// A coded refusal (read-only tab, workspace starting/failed) keeps
 		// its precise face; only uncoded controller unavailability is
@@ -748,6 +747,7 @@ func (a *App) enqueueInboxFollowupForTargetSource(target InboxTargetView, displa
 		}
 		return InboxReceiptView{}, inboxNotSubmitted(err)
 	}
+	defer release()
 	return a.enqueueInboxWithControllerSource(target.TabID, ctrl, sessioninbox.IntentFollowup, display, submit, invocations, key, false, "", target.SessionPath, source, false, "", "")
 }
 

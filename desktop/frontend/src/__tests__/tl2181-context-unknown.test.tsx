@@ -15,6 +15,7 @@ import { ContextPanel } from "../components/ContextPanel";
 import { ContextWindowRing } from "../components/ContextWindowRing";
 import { resolveContextDisplayMetrics } from "../lib/contextPanelUtils";
 import { LocaleProvider } from "../lib/i18n";
+import { stopPlanUsagePollingForTest } from "../store/planUsage";
 import type { ContextInfo, ContextPanelInfo } from "../lib/types";
 
 let passed = 0;
@@ -93,74 +94,81 @@ console.log("\ntl2181 context unknown readout");
   eq(healthy.readoutUnknown, false, "healthy readout never reports unknown");
 }
 
-installDom();
-(window as unknown as { go: { main: { App: { ContextPanel: () => Promise<ContextPanelInfo> } } } }).go = {
-  main: { App: { ContextPanel: async () => emptyPanelInfo() } },
-};
-const rootEl = document.getElementById("root");
-if (!rootEl) throw new Error("missing root");
-const mountEl: HTMLElement = rootEl;
+const dom = installDom();
+try {
+  (window as unknown as { go: { main: { App: { ContextPanel: () => Promise<ContextPanelInfo> } } } }).go = {
+    main: { App: { ContextPanel: async () => emptyPanelInfo() } },
+  };
+  const rootEl = document.getElementById("root");
+  if (!rootEl) throw new Error("missing root");
+  const mountEl: HTMLElement = rootEl;
 
-async function renderScenario(node: ReactNode): Promise<ReturnType<typeof createRoot>> {
-  const scenarioRoot = createRoot(mountEl);
-  await act(async () => {
-    scenarioRoot.render(<LocaleProvider>{node}</LocaleProvider>);
-    await wait();
-  });
-  return scenarioRoot;
-}
+  async function renderScenario(node: ReactNode): Promise<ReturnType<typeof createRoot>> {
+    const scenarioRoot = createRoot(mountEl);
+    await act(async () => {
+      scenarioRoot.render(<LocaleProvider>{node}</LocaleProvider>);
+      await wait();
+    });
+    return scenarioRoot;
+  }
 
-async function unmountScenario(scenarioRoot: ReturnType<typeof createRoot>) {
-  await act(async () => {
-    scenarioRoot.unmount();
-  });
-}
+  async function unmountScenario(scenarioRoot: ReturnType<typeof createRoot>) {
+    await act(async () => {
+      scenarioRoot.unmount();
+    });
+  }
 
-// ── 容量卡面：noReading → 「未知」，且无 0% / 距压缩 0 ──
-{
-  const root = await renderScenario(
-    <ContextPanel tabId="tab-tl2181" context={{ used: 0, window: 0, noReading: true, sessionTokens: 0 } as ContextInfo} />,
-  );
-  const capacity = document.querySelector(".context-panel__capacity-card");
-  ok(capacity != null, "capacity card renders");
-  const statusText = capacity?.querySelector(".context-panel__capacity-status")?.textContent ?? "";
-  ok(["未知", "Unknown"].includes(statusText), `capacity status shows unknown (got ${JSON.stringify(statusText)})`);
-  const figure = capacity?.querySelector(".context-panel__capacity-top strong")?.textContent ?? "";
-  ok(!figure.includes("0"), `used/window figure must not render zeros (got ${JSON.stringify(figure)})`);
-  const remaining = capacity?.querySelector(".context-panel__capacity-remaining strong")?.textContent ?? "";
-  ok(remaining !== "0", `compact-remaining must not render 0 (got ${JSON.stringify(remaining)})`);
-  const usedPin = capacity?.querySelector(".context-panel__capacity-pin--used")?.textContent ?? "";
-  ok(!usedPin.includes("0%"), `usage pin must not render 0% (got ${JSON.stringify(usedPin)})`);
-  await unmountScenario(root);
-}
+  // ── 容量卡面：noReading → 「未知」，且无 0% / 距压缩 0 ──
+  {
+    const root = await renderScenario(
+      <ContextPanel tabId="tab-tl2181" context={{ used: 0, window: 0, noReading: true, sessionTokens: 0 } as ContextInfo} />,
+    );
+    const capacity = document.querySelector(".context-panel__capacity-card");
+    ok(capacity != null, "capacity card renders");
+    const statusText = capacity?.querySelector(".context-panel__capacity-status")?.textContent ?? "";
+    ok(["未知", "Unknown"].includes(statusText), `capacity status shows unknown (got ${JSON.stringify(statusText)})`);
+    const figure = capacity?.querySelector(".context-panel__capacity-top strong")?.textContent ?? "";
+    ok(!figure.includes("0"), `used/window figure must not render zeros (got ${JSON.stringify(figure)})`);
+    const remaining = capacity?.querySelector(".context-panel__capacity-remaining strong")?.textContent ?? "";
+    ok(remaining !== "0", `compact-remaining must not render 0 (got ${JSON.stringify(remaining)})`);
+    const usedPin = capacity?.querySelector(".context-panel__capacity-pin--used")?.textContent ?? "";
+    ok(!usedPin.includes("0%"), `usage pin must not render 0% (got ${JSON.stringify(usedPin)})`);
+    await unmountScenario(root);
+  }
 
-// ── 窗口环面：noReading → 百分比 chip 显「未知」而非 0% ──
-{
-  const root = await renderScenario(
-    <ContextWindowRing
-      tabId="tab-tl2181-ring"
-      context={{ used: 0, window: 0, noReading: true, sessionTokens: 0 } as ContextInfo}
-    />,
-  );
-  const chip = document.querySelector(".context-ring__percent")?.textContent ?? "";
-  ok(["未知", "Unknown"].includes(chip), `ring percent chip shows unknown (got ${JSON.stringify(chip)})`);
-  await unmountScenario(root);
-}
+  // ── 窗口环面：noReading → 百分比 chip 显「未知」而非 0% ──
+  {
+    const root = await renderScenario(
+      <ContextWindowRing
+        tabId="tab-tl2181-ring"
+        context={{ used: 0, window: 0, noReading: true, sessionTokens: 0 } as ContextInfo}
+      />,
+    );
+    const chip = document.querySelector(".context-ring__percent")?.textContent ?? "";
+    ok(["未知", "Unknown"].includes(chip), `ring percent chip shows unknown (got ${JSON.stringify(chip)})`);
+    await unmountScenario(root);
+  }
 
-// ── 健康读数回归钉：noReading 缺席时一切照旧 ──
-{
-  const root = await renderScenario(
-    <ContextPanel
-      tabId="tab-tl2181-healthy"
-      context={{ used: 55_200, window: 1_000_000, compactRatio: 0.8, sessionTokens: 55_200 } as ContextInfo}
-    />,
-  );
-  const capacity = document.querySelector(".context-panel__capacity-card");
-  const statusText = capacity?.querySelector(".context-panel__capacity-status")?.textContent ?? "";
-  ok(!["未知", "Unknown"].includes(statusText), `healthy readout keeps the normal status (got ${JSON.stringify(statusText)})`);
-  const figure = capacity?.querySelector(".context-panel__capacity-top strong")?.textContent ?? "";
-  ok(/\d/.test(figure), `healthy readout keeps numeric figures (got ${JSON.stringify(figure)})`);
-  await unmountScenario(root);
+  // ── 健康读数回归钉：noReading 缺席时一切照旧 ──
+  {
+    const root = await renderScenario(
+      <ContextPanel
+        tabId="tab-tl2181-healthy"
+        context={{ used: 55_200, window: 1_000_000, compactRatio: 0.8, sessionTokens: 55_200 } as ContextInfo}
+      />,
+    );
+    const capacity = document.querySelector(".context-panel__capacity-card");
+    const statusText = capacity?.querySelector(".context-panel__capacity-status")?.textContent ?? "";
+    ok(!["未知", "Unknown"].includes(statusText), `healthy readout keeps the normal status (got ${JSON.stringify(statusText)})`);
+    const figure = capacity?.querySelector(".context-panel__capacity-top strong")?.textContent ?? "";
+    ok(/\d/.test(figure), `healthy readout keeps numeric figures (got ${JSON.stringify(figure)})`);
+    await unmountScenario(root);
+  }
+} finally {
+  // ContextPanel starts a process-wide poll. Unmounting its React root
+  // does not end that timer, so this standalone test must release it.
+  stopPlanUsagePollingForTest();
+  dom.window.close();
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

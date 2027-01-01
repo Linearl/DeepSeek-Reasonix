@@ -32,6 +32,7 @@
 // state); useController dispatches projections into per-tab reducer state.
 import { asArray } from "./array";
 import { historicalResultNotice } from "./completionResultState";
+import { historyHeartbeatReceipt } from "./heartbeatReceipt";
 import { app } from "./bridge";
 import { noteHistoryPage, registerTranscriptCacheDiagnostics } from "./sessionDiagnostics";
 import { noteEviction, noteResidentBudgetOver } from "./sessionMonitor";
@@ -179,7 +180,7 @@ interface SessionTranscript extends SearchSession {
    *  is append-only tail growth and an older-page cursor stays valid. */
   epoch: number;
   bodyBytes: number;
-  olderInFlight: boolean;
+  olderInFlightGeneration?: number;
   pendingContent: Map<string, { generation: number; promise: Promise<string | undefined> }>;
 }
 
@@ -296,9 +297,7 @@ function convertRecord(
       serverSearch: m.serverSearch,
     }));
     const toolCalls = m.toolCalls ?? [];
-    // Positional scan cursor: id-less calls consume the following unconsumed
-    // id-less tool rows in order, stopping at the first non-tool record —
-    // the same run positionalToolResults walks in the single-shot pass.
+    // Positional matches mirror the single-shot pass, but cannot authorize a receipt.
     let scan = (view.indexOf.get(rec.entryId) ?? -1) + 1;
     for (let callIndex = 0; callIndex < toolCalls.length; callIndex += 1) {
       const tc = toolCalls[callIndex];
@@ -346,6 +345,7 @@ function convertRecord(
         resolvedName: tc.resolvedName,
         capabilityId: tc.capabilityId,
         status: result ? (error ? "error" : "done") : "stopped",
+        heartbeatReceipt: historyHeartbeatReceipt(tc, result),
         output,
         error,
         dataArchived: archived || undefined,
@@ -512,7 +512,6 @@ export class TranscriptStore {
       epoch: 0,
       generation: 0,
       bodyBytes: 0,
-      olderInFlight: false,
       pendingContent: new Map(),
     };
   }
@@ -1153,6 +1152,98 @@ export class TranscriptStore {
     { session: SessionTranscript; generation: number; promise: Promise<TranscriptProjection | undefined> }
   >();
 
+  // ── tl2645: deferred latest-page read for the background fill ─────────────
+  //
+  // The resident-stale background fill paints the full-depth page in chunks
+  // AFTER fetching it. If the fetch committed the resident session outright
+  // (loadLatest), the store cursor would jump to the page start while the
+  // surface still shows only the painted chunks — an interrupted fill (live
+  // turn, user prompt, eviction) would then leave manual "load earlier"
+  // paging on a cursor the user never saw. loadLatestDeferred fetches the
+  // page without touching the resident session; the returned commit()
+  // publishes records and cursor together, and only while the session that
+  // was resident at fetch time is STILL resident — an evicted session is
+  // never resurrected by a fill completing in the background.
+  async loadLatestDeferred(
+    tabId: string,
+    sessionPath: string,
+    options: { turns?: number; entries?: number; bytes?: number } = {},
+  ): Promise<{ projection: TranscriptProjection; commit: () => boolean } | undefined> {
+    const key = sessionKeyFor(tabId, sessionPath);
+    const session = this.sessions.get(key);
+    // No resident session to defer against: the tail page this fill was
+    // supposed to extend is gone (evicted between decision and fetch).
+    if (!session || session.records.length === 0) return undefined;
+    session.generation += 1;
+    const generation = session.generation;
+    const slice = await this.fetchSlice(tabId, { cursor: "", turns: options.turns, entries: options.entries, bytes: options.bytes });
+    if (this.sessions.get(key) !== session || session.generation !== generation) return undefined;
+    if (slice.stale) {
+      // Same contract as fetchLatestPage: one retry against the settled
+      // identity, then report the exit instead of publishing a stale page.
+      const retry = await this.fetchSlice(tabId, { cursor: "", turns: options.turns, entries: options.entries, bytes: options.bytes });
+      if (this.sessions.get(key) !== session || session.generation !== generation) return undefined;
+      if (retry.stale) {
+        this.historyStaleExits += 1;
+        return undefined;
+      }
+      return this.deferredPageOf(session, generation, key, retry);
+    }
+    return this.deferredPageOf(session, generation, key, slice);
+  }
+
+  /**
+   * Standalone conversion of a fetched slice into a projection plus a commit
+   * thunk. The conversion runs outside the session so the resident records,
+   * cursor and projection cache stay exactly as the painted tail page left
+   * them until commit() runs.
+   */
+  private deferredPageOf(
+    session: SessionTranscript,
+    generation: number,
+    key: string,
+    slice: HistorySlice,
+  ): { projection: TranscriptProjection; commit: () => boolean } {
+    const entries = asArray<HistoryEntry>(slice.entries);
+    const records = entries.map(entryToRecord);
+    const view = this.viewOf(records);
+    const consumed = new Set<string>();
+    const items: Item[] = [];
+    for (const rec of records) {
+      items.push(...convertRecord(rec, view, consumed).items);
+    }
+    const projection: TranscriptProjection = {
+      items: retractSupersededStaleWriteAuthorityNotices(items),
+      startTurn: slice.startTurn ?? 0,
+      endTurn: slice.endTurn ?? 0,
+      totalTurns: slice.totalTurns ?? 0,
+      hasOlder: Boolean(slice.hasOlder),
+      revision: slice.revision ?? 0,
+      revisionKnown: sliceRevisionKnown(slice),
+      digest: slice.digest ?? "",
+    };
+    return {
+      projection,
+      commit: () => {
+        // Only the session that was resident at fetch time may adopt the
+        // page — eviction or a newer read must never be resurrected here.
+        if (this.sessions.get(key) !== session || session.generation !== generation) return false;
+        this.replaceRecords(session, entries);
+        session.nextCursor = slice.nextCursor ?? "";
+        session.hasOlder = Boolean(slice.hasOlder);
+        session.totalTurns = slice.totalTurns ?? 0;
+        session.startTurn = slice.startTurn ?? 0;
+        session.endTurn = slice.endTurn ?? 0;
+        session.revision = slice.revision ?? 0;
+        session.revisionKnown = sliceRevisionKnown(slice);
+        session.digest = slice.digest ?? "";
+        session.epoch = slice.epoch ?? session.epoch;
+        this.enforceBudgets();
+        return this.sessions.get(key) === session;
+      },
+    };
+  }
+
   private async fetchLatestPage(
     tabId: string,
     key: string,
@@ -1270,7 +1361,7 @@ export class TranscriptStore {
       const projection = await this.loadLatest(tabId, sessionPath, options);
       return projection ? { ...projection, kind: "reload", prependItems: [], removeIds: [] } : undefined;
     }
-    if (session.olderInFlight) return undefined;
+    if (session.olderInFlightGeneration === session.generation) return undefined;
     if (!session.hasOlder || !session.nextCursor) {
       // Task 255: the store is the single source of truth for "nothing older".
       // Returning undefined here read as a failure while the UI layer still
@@ -1280,8 +1371,8 @@ export class TranscriptStore {
       // history_older_exhausted and the two layers resync.
       return { ...this.projectionOf(session), kind: "exhausted", prependItems: [], removeIds: [] };
     }
-    session.olderInFlight = true;
     const generation = session.generation;
+    session.olderInFlightGeneration = generation;
     try {
       const slice = await this.fetchSlice(tabId, { cursor: session.nextCursor, ...options });
       if (this.sessions.get(key) !== session || session.generation !== generation) return undefined;
@@ -1308,7 +1399,7 @@ export class TranscriptStore {
       if (this.sessions.get(key) !== session) return undefined;
       return { ...this.projectionOf(session), kind: "prepend", prependItems: items, removeIds };
     } finally {
-      session.olderInFlight = false;
+      if (session.olderInFlightGeneration === generation) session.olderInFlightGeneration = undefined;
     }
   }
 

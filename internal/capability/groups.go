@@ -15,7 +15,10 @@ package capability
 // 20261017, L1 lane). MCP servers map to natural groups by server name and
 // stay out of this table.
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // KindGroup marks a catalog entry that is a group directory row / group card
 // rather than a callable capability. Group entries are never executable:
@@ -58,26 +61,27 @@ type GroupDef struct {
 	Card     *GroupCard
 }
 
-// sessionHubFrontedTools are the nine task-19/174/570 collaboration tools
-// whose model-facing exposure is subsumed by the session group's L0 entry
-// (session_hub — task 954; exposure withdrawal per tl2179 转正). They stay
-// REGISTERED in the tool registry as the hub's delegation targets (逻辑唯一
-// 源不动；存量转录经 use_capability 的 tool:<name> 直调走注册表解析仍可用),
-// but they no longer join the capability catalog: list/search/route/inspect
-// never surface them, and the hub's nine-action enum is their only
-// model-visible face. Deliberately NOT group members — members stay
-// individually disclosed deep tools; fronted tools are the hub's interior.
-var sessionHubFrontedTools = []string{
-	"talk_to_session",
-	"list_addressable_sessions",
-	"read_session_tail",
-	"get_session_status",
-	"create_collab_session",
-	"set_session_purpose",
-	"get_message_status",
-	"task_card",
-	"extend_research_budget",
+// The registry keeps these delegation targets. Only the hub and its live
+// actions may appear in discovery, even for an exact legacy-name query.
+var sessionHubActions = []struct{ name, action string }{
+	{"talk_to_session", "send"},
+	{"list_addressable_sessions", "contacts"},
+	{"read_session_tail", "tail"},
+	{"get_session_status", "status"},
+	{"create_collab_session", "create"},
+	{"set_session_purpose", "purpose"},
+	{"get_message_status", "delivery_status"},
+	{"task_card", "card"},
+	{"extend_research_budget", "budget"},
 }
+
+var sessionHubFrontedTools = func() []string {
+	names := make([]string, len(sessionHubActions))
+	for i, item := range sessionHubActions {
+		names[i] = item.name
+	}
+	return names
+}()
 
 // groupCatalog is the single source of truth for the group table (v3 tree L1
 // lane) — for BOTH consumption faces since tl1630: the catalog face
@@ -281,6 +285,24 @@ var tl2178MergedAliasTools = []string{
 	"channel_read",
 	"channel_send",
 	"channel_set_deputy",
+}
+
+// FrontedAction returns a withdrawn name's destination. Callers still have
+// to check the session's registry, visible catalog and action enum.
+func FrontedAction(name string) (entry, action string) {
+	for _, item := range sessionHubActions {
+		if item.name == name {
+			return "session_hub", item.action
+		}
+	}
+	if !slices.Contains(tl2178MergedAliasTools, name) {
+		return "", ""
+	}
+	if name == "set_session_title" {
+		return "rename", "self"
+	}
+	entry, action, _ = strings.Cut(name, "_")
+	return entry, action
 }
 
 // FrontedTools returns the exposure-withdrawal set: builtin tool names whose

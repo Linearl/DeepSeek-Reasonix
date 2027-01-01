@@ -330,11 +330,9 @@ var (
 // Durable decision cards are expired alongside, matching the autopilot
 // refusal pairing.
 //
-// It does NOT by itself unblock the turn waiting behind the prompt: approval
-// and ask waits wake only on a reply or a cancelled context (close() pairs
-// clearAll with the foreground cancellation for exactly this reason), so a
-// caller dismissing prompts of a LIVE turn must follow with Cancel. Returns
-// the number of prompts still pending at dismissal time.
+// Withdrawing an ask cancels its own wait. Other prompt kinds still need
+// foreground cancellation, so callers dismissing a live turn must follow
+// with Cancel. Returns the count pending at dismissal time.
 func (c *Controller) AbandonPendingPrompts(reason string) int {
 	if c == nil {
 		return 0

@@ -1,6 +1,6 @@
 import { useManagementT } from "../../../lib/managementLocale";
-import { automationDraftDirty, useAutomationDraftStore } from "../../../store/automationDrafts";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { automationDraftDirty, automationTaskChanges, useAutomationDraftStore } from "../../../store/automationDrafts";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronsUpDown, CirclePause, Play, Trash2, X } from "lucide-react";
 import { Tooltip } from "../../../components/Tooltip";
 import { app } from "../../../lib/bridge";
@@ -22,6 +22,7 @@ function normalizeMode(mode: "ask" | "auto" | "yolo" | undefined): "ask" | "auto
 
 export function TaskEditor({
   task,
+  single = false, readOnly = false,
   onSave,
   onDelete,
   onCloseDetail,
@@ -37,7 +38,9 @@ export function TaskEditor({
   onSaveAsNew?: (task: HeartbeatTask) => Promise<boolean>;
   task: HeartbeatTask;
   onSave: (t: HeartbeatTask) => Promise<boolean>;
-  onDelete: () => Promise<boolean>;
+  single?: boolean;
+  readOnly?: boolean;
+  onDelete?: () => Promise<boolean>;
   onCloseDetail: () => void;
   onDirtyChange?: (dirty: boolean) => void;
   onOpenTopic?: (scope: string, workspaceRoot: string, topicId: string) => void;
@@ -55,7 +58,9 @@ export function TaskEditor({
   const entry = useAutomationDraftStore((state) => state.entries[task.id]);
   const managed = Boolean(onDiscard);
   const [localTab, setLocalTab] = useState<"configuration" | "history">("configuration");
-  const tab = managed ? entry?.tab ?? "configuration" : localTab;
+  const tab = single ? "configuration" : managed ? entry?.tab ?? "configuration" : localTab;
+  const Advanced = single ? "details" : Fragment;
+  const [loadOptions, setLoadOptions] = useState(!single);
   const setTab = (value: "configuration" | "history") => managed ? useAutomationDraftStore.getState().ui(task.id, { tab: value }) : setLocalTab(value);
   const titleRef = useRef<HTMLInputElement>(null);
   const [workspaces, setWorkspaces] = useState<WorkspaceView[]>([]);
@@ -63,13 +68,14 @@ export function TaskEditor({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [localSaving, setSaving] = useState(false);
   const saving = localSaving || (managed && Boolean(entry?.busy));
+  const blocked = saving || readOnly || Boolean(single && (entry?.missing || entry?.conflicts.length));
   const [saveError, setSaveError] = useState(false);
   const [frequencyError, setFrequencyError] = useState(false);
   const projectRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    app.ListWorkspaces().then((list) => setWorkspaces(list ?? [])).catch(() => {});
-  }, []);
+    if (!single) app.ListWorkspaces().then((list) => setWorkspaces(list ?? [])).catch(() => {});
+  }, [single]);
 
   useEffect(() => {
     if (!projectOpen) return;
@@ -89,27 +95,18 @@ export function TaskEditor({
     else setLocalDraft(update);
   }, [managed, task.id]);
   const initialTaskRef = useRef(task);
-  // tl1851: the binding baseline as of THIS editor instance's first render. The
-  // run-state sync below must keep a locally picked re-bind while still adopting
-  // engine-side topic advances — and initialTaskRef cannot serve that judgement
-  // because it re-syncs to every incoming task prop.
+  // Preserve a locally picked binding across engine-side topic advances.
   const initialTopicIdRef = useRef(task.topicId);
   // 保存后父组件 setEditing({...task}) 传入新引用，同步基线使 isDirty
   // 复位（保存按钮与 dirtyRef 不再保持脏状态）。
   useEffect(() => {
     initialTaskRef.current = task;
   }, [task]);
-  // Sync fields owned outside this editor without replacing user-owned draft
-  // input. In particular, TriggerNow may advance topicId/lastRunAt/runHistory
-  // while the user is editing title, prompt, or schedule.
+  // TriggerNow advances run state without replacing the draft.
   useEffect(() => {
     if (managed) return;
     setDraft((current) => {
       const merged = mergeEngineRunState({ ...current, enabled: task.enabled }, task);
-      // tl1851: the binding is user-editable, so an engine-side topic advance
-      // must not clobber a locally picked re-bind. "Local" = the draft differs
-      // from the editor instance's first-render baseline; otherwise the engine
-      // advance adopts as before.
       if (current.topicId && current.topicId !== initialTopicIdRef.current) {
         merged.topicId = current.topicId;
       }
@@ -117,7 +114,8 @@ export function TaskEditor({
     });
   }, [managed, setDraft, task.enabled, task.lastRunAt, task.runHistory, task.topicId, task.runsUsed]);
   const isNew = managed ? !entry?.baseline : !task.createdAt;
-  const isDirty = managed && entry ? automationDraftDirty(entry) : draft.title !== initialTaskRef.current.title
+  const isDirty = single && entry ? Object.keys(automationTaskChanges(entry)).length > 0
+    : managed && entry ? automationDraftDirty(entry) : draft.title !== initialTaskRef.current.title
     || draft.prompt !== initialTaskRef.current.prompt
     || draft.interval !== initialTaskRef.current.interval
     || draft.enabled !== initialTaskRef.current.enabled
@@ -171,10 +169,7 @@ export function TaskEditor({
     setDraft((prev) => ({ ...prev, [field]: value }));
   }, [setDraft]);
 
-  // 运行次数上限（task 327）：maxRuns 与 interval 正交——interval 决定何时跑，
-  // maxRuns 决定跑几次停。0/缺省 = 无限（现有任务零变化），1 = 单次，
-  // >1 = 自定义 N（跑满自动禁用）。选「自定义」时若当前值不是有效 N 则给 3，
-  // 免得用户从「无限」切过去得到输入框里的 0。
+  // task 327: 0/缺省 = 无限，1 = 单次，自定义 N 跑满停用，切换时默认 3。
   const maxRunsKind: "unlimited" | "once" | "custom" = !draft.maxRuns
     ? "unlimited"
     : draft.maxRuns === 1
@@ -191,14 +186,10 @@ export function TaskEditor({
     }));
   }, [setDraft]);
 
-  // #30: pick the model override from the providers the user already configured
-  // instead of retyping names. Empty selection keeps the tab's current model.
-  //
-  // #198: the picker lists the connection *label* (display_name, falling back to
-  // name) while the option value stays `name` — that is the identity persisted in
-  // `<provider>/<model>` refs, so choosing a label never rewrites a saved task.
+  // Display the connection label, persist its name. A closed card needs no settings.
   const [providerOptions, setProviderOptions] = useState<{ name: string; label: string; models: string[] }[]>([]);
   useEffect(() => {
+    if (!loadOptions) return;
     let cancelled = false;
     void app.Settings().then((settings) => {
       if (cancelled) return;
@@ -214,7 +205,7 @@ export function TaskEditor({
       setProviderOptions(options);
     }).catch(() => { /* settings unavailable: keep the free-text fallback */ });
     return () => { cancelled = true; };
-  }, []);
+  }, [loadOptions]);
   const modelOptions = draft.provider ? (providerOptions.find((option) => option.name === draft.provider)?.models ?? []) : [];
 
   // 启用/暂停切换（状态文字入口 + 右侧按钮共用）：
@@ -281,14 +272,14 @@ export function TaskEditor({
             className={`heartbeat-editor__status${draft.enabled ? " heartbeat-editor__status--on" : ""}`}
             type="button"
             title={draft.enabled ? t("heartbeat.statusDisabled") : t("heartbeat.statusEnabled")}
-            disabled={saving}
+            disabled={blocked}
             onClick={() => void toggleEnabled()}
           >
             {draft.enabled ? t("heartbeat.statusEnabled") : t("heartbeat.statusDisabled")}
           </button>
         )}
         <span className="heartbeat-editor__header-spacer" />
-        {!isNew && (
+        {!single && !isNew && (
           <Tooltip
             label={t("heartbeat.runNow")}
             side="top"
@@ -313,7 +304,7 @@ export function TaskEditor({
             <button
               className={`heartbeat-editor__header-action${draft.enabled ? " heartbeat-editor__header-action--on" : ""}`}
               type="button"
-              disabled={saving}
+              disabled={blocked}
               onClick={() => void toggleEnabled()}
             >
               {draft.enabled ? (
@@ -325,7 +316,7 @@ export function TaskEditor({
             </button>
           </Tooltip>
         )}
-        {!isNew && (
+        {!single && !isNew && onDelete && (
           <Tooltip
             label={confirmingDelete ? t("heartbeat.confirmDelete") : t("heartbeat.delete")}
             side="top"
@@ -349,24 +340,24 @@ export function TaskEditor({
             </button>
           </Tooltip>
         )}
-        <button className="heartbeat-editor__close" type="button" onClick={onCloseDetail} title={t("common.close")}>
+        {!single && <button className="heartbeat-editor__close" type="button" onClick={onCloseDetail} title={t("common.close")}>
           <X size={14} />
-        </button>
+        </button>}
       </header>
 
       {/* Fields: 表单滚动区 */}
       {isDirty && !isNew && <div className="management-notice">{m("savedRun")}</div>}
       {managed && entry && (entry.missing || entry.conflicts.length > 0) && <div className="management-notice" role="alert">
         {m(entry.missing ? "missingTask" : "conflict")}
-        {!entry.missing && <button className="btn btn--secondary btn--small" disabled={saving} onClick={handleCancel}>{m("reloadTask")}</button>}
-        <button className="btn btn--secondary btn--small" disabled={saving || !draft.title.trim() || !draft.prompt.trim()} onClick={() => void onSaveAsNew?.(draft)}>{m("saveAsNew")}</button>
+        {!entry.missing && <button className="btn btn--secondary btn--small" disabled={saving} onClick={handleCancel}>{m(single ? "discard" : "reloadTask")}</button>}
+        {!single && <button className="btn btn--secondary btn--small" disabled={saving || !draft.title.trim() || !draft.prompt.trim()} onClick={() => void onSaveAsNew?.(draft)}>{m("saveAsNew")}</button>}
       </div>}
-      <div className="heartbeat-detail-tabs" role="tablist" aria-label={t("heartbeat.detailTitle")}>
+      {!single && <div className="heartbeat-detail-tabs" role="tablist" aria-label={t("heartbeat.detailTitle")}>
         <button role="tab" aria-selected={tab === "configuration"} onClick={() => setTab("configuration")}>{m("configuration")}</button>
         <button role="tab" aria-selected={tab === "history"} onClick={() => setTab("history")}>{t("heartbeat.runHistory")}</button>
-      </div>
+      </div>}
       <div className="heartbeat-editor__fields">
-      <fieldset className="automation-fields" disabled={saving} hidden={tab !== "configuration"}>
+      <fieldset className="automation-fields" disabled={saving || readOnly} hidden={tab !== "configuration"}>
       {/* Title: 隐形输入框——无边框大标题样式，点击仍可直接编辑 */}
       <input
         ref={titleRef}
@@ -431,6 +422,7 @@ export function TaskEditor({
       <div className="heartbeat-editor__field">
         <textarea
           className="heartbeat-editor__textarea"
+          aria-label={t("heartbeat.fieldPrompt")}
           value={draft.prompt}
           onChange={(e) => set("prompt", e.target.value)}
           placeholder={t("heartbeat.promptPlaceholder")}
@@ -438,6 +430,8 @@ export function TaskEditor({
         />
       </div>
 
+      <Advanced>
+      {single && <summary onClick={() => setLoadOptions(true)}>{t("heartbeat.cardAdvanced")}</summary>}
       {/* Model override（#9070，可选项） */}
       <div className="heartbeat-editor__field">
         <label>
@@ -772,6 +766,7 @@ export function TaskEditor({
         <span className="heartbeat-editor__mode-hint">{t("heartbeat.priorityHint")}</span>
       </div>
 
+      </Advanced>
       {/* Frequency */}
       <div className="heartbeat-editor__field">
         <label>{t("heartbeat.fieldInterval")}</label>
@@ -829,6 +824,10 @@ export function TaskEditor({
               placeholder="1"
             />
             <div className="set-seg">
+              {single && task.interval.endsWith("s") && <button type="button" className={`set-seg__btn${draft.interval.endsWith("s") ? " set-seg__btn--on" : ""}`}
+                onClick={() => set("interval", ((draft.interval || "").match(/^\d+/)?.[0] || "1") + "s")}>
+                {t("heartbeat.unitSec")}
+              </button>}
               <button
                 className={`set-seg__btn${(() => {
                   const m = (draft.interval || "").match(/^(\d+)([smh])/);
@@ -881,7 +880,7 @@ export function TaskEditor({
               </div>
             ) : (
               <span className="heartbeat-editor__tw-add" style={{ marginLeft: "8px" }}
-                onClick={() => setDraft((prev) => ({ ...prev, timeWindowStart: "09:00", timeWindowEnd: "17:00" }))}
+                onClick={() => !readOnly && !saving && setDraft((prev) => ({ ...prev, timeWindowStart: "09:00", timeWindowEnd: "17:00" }))}
               >
                 + {t("heartbeat.timeWindow")}
               </span>
@@ -898,7 +897,7 @@ export function TaskEditor({
       </div>
 
       </fieldset>
-      <div className="heartbeat-run-history" hidden={tab !== "history"}>
+      {!single && <div className="heartbeat-run-history" hidden={tab !== "history"}>
         <div className="heartbeat-run-history__header"><span>{t("heartbeat.runHistory")}</span></div>
         {(() => {
           // 旧任务没有 runHistory 时保留最近一次会话入口。
@@ -938,11 +937,11 @@ export function TaskEditor({
             </div>
           );
         })()}
-      </div>
+      </div>}
       </div>
 
       {/* 保存/取消：仅在有未保存修改时显示（ChatGPT 式），固定在面板底部 */}
-      {(saveError || (managed && entry?.error)) && (
+      {!single && (saveError || (managed && entry?.error)) && (
         <div className="heartbeat-editor__save-notice">
           <span className="heartbeat-editor__save-error" role="alert">{t("heartbeat.saveFailed")}</span>
         </div>
@@ -953,15 +952,15 @@ export function TaskEditor({
           <button
             className="heartbeat-editor__action-btn"
             type="button"
-            disabled={saving || (!isNew && !isDirty)}
-            onClick={handleCancel}
+            disabled={saving || (!single && !isNew && !isDirty)}
+            onClick={single ? () => { handleCancel(); onCloseDetail(); } : handleCancel}
           >
-            {managed ? m("discard") : t("common.cancel")}
+            {managed && !single ? m("discard") : t("common.cancel")}
           </button>
           <button
             className="heartbeat-editor__action-btn heartbeat-editor__action-btn--primary"
             type="button"
-            disabled={saving || (!isNew && !isDirty) || Boolean(managed && (entry?.missing || entry?.conflicts.length)) || !draft.title.trim() || !draft.prompt.trim()}
+            disabled={blocked || (!isNew && !isDirty) || Boolean(managed && (entry?.missing || entry?.conflicts.length)) || !draft.title.trim() || !draft.prompt.trim()}
             onClick={() => void handleSave()}
           >
             {t("common.save")}

@@ -49,12 +49,11 @@ type InboxRequest struct {
 	CollabMailTo     string
 	Invocations      []InvocationRequest
 	Extra            map[string]string
+	skillLoads       string
 	// FreezeRefs lists workspace-relative paths to freeze at enqueue time.
 	FreezeRefs []string
-	// InitialParkReason (tl1357b) writes the row UNCERTAIN with this block
-	// reason in the enqueue's own manifest commit — a parked replay row must
-	// never be dispatch-visible as queued, not even between two commits. Empty
-	// keeps the ordinary queued admission.
+	// A parked row must be born uncertain in the enqueue's own commit.
+	// Otherwise a dispatcher could admit it before the park is recorded.
 	InitialParkReason string
 }
 
@@ -696,7 +695,7 @@ func (c *Controller) UpdateInboxItem(id, display, raw, submit string) (sessionin
 		Invocation:   previous.Invocation,
 		Invocations:  append([]sessioninbox.StructuredInvocation(nil), previous.Invocations...),
 		Attachments:  append([]string(nil), previous.Attachments...),
-		Extra:        maps.Clone(previous.Extra),
+		Extra:        editedInboxExtra(previous, submit),
 	}
 	env.FrozenRefBlock, env.FrozenImages, env.ReferenceErrors = c.freezeInboxReferences(context.Background(), submit, env.ExplicitRefs)
 	updated, err := st.UpdateItem(id, env)
@@ -741,7 +740,7 @@ func (c *Controller) AppendInboxItem(id, text, idempotency string, extra map[str
 	env.RawText = merged
 	env.SubmitText = merged
 	if len(extra) > 0 {
-		env.Extra = maps.Clone(extra)
+		env.Extra = withSkillLoads(extra, previous.Extra[parkedSkillKey])
 	}
 	env.FrozenRefBlock, env.FrozenImages, env.ReferenceErrors = c.freezeInboxReferences(context.Background(), merged, env.ExplicitRefs)
 	aliasEnv := sessioninbox.PromptEnvelope{
@@ -915,7 +914,7 @@ func (c *Controller) TrySubmitInboxItem(id string) (sessioninbox.InboxReceipt, e
 	if st.Snapshot().Paused {
 		return sessioninbox.InboxReceipt{}, sessioninbox.ErrPaused
 	}
-	run, block, materializeErr := c.prepareInboxRun(env)
+	run, block, materializeErr := c.prepareInboxRun(id, env)
 	if materializeErr != nil {
 		return sessioninbox.InboxReceipt{}, materializeErr
 	}

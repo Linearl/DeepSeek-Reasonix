@@ -79,6 +79,8 @@ export function Tooltip({
   wrap = false,
   maxLines = 30,
   maxWidthCh = 72,
+  dismissible = false,
+  ariaLabel,
 }: {
   label?: ReactNode;
   children: ReactNode;
@@ -102,13 +104,26 @@ export function Tooltip({
   /** 任务1033: wrap-mode width budget in `ch` (rendered as
    *  width: min(maxWidthCh ch, 46vw) so narrow docks clamp, never overflow). */
   maxWidthCh?: number;
+  /** tl2563: 按需详情模式（渐进披露）。点击、触摸、Enter 或空格把提示固定住
+   *  （再按一次收起），Esc 收起并把焦点交还触发点；悬停与键盘聚焦仍照常显示。
+   *  默认 false：既有 151 处挂点的「按下即隐藏」行为逐字节不变。给没有鼠标的
+   *  用户（触屏、键盘、读屏）一个能看到详情的入口。 */
+  dismissible?: boolean;
+  /** tl2563: 触发器自身作为信息按钮时的可访问名称（仅与 dismissible 同用）。
+   *  给触发器加 role=button / tabindex=0 / aria-expanded，aria-describedby 因而
+   *  直接落在按钮上；Esc 收起后焦点能回到这里。不传则触发器保持纯展示元素
+   *  （children 自带按钮的挂点用这种，避免双 Tab 站点）。 */
+  ariaLabel?: string;
 }) {
   const id = useId();
   const triggerRef = useRef<HTMLElement | null>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const showTimerRef = useRef<number | null>(null);
   const hideTimerRef = useRef<number | null>(null);
+  // tl2563: Esc 收起后把焦点交还触发器时，不把这次程序性聚焦当成「用户聚焦」再弹出
+  const skipFocusShowRef = useRef(false);
   const [open, setOpen] = useState(false);
+  const [pinned, setPinned] = useState(false);
   const [copied, setCopied] = useState(false);
   const [position, setPosition] = useState({ left: 0, top: 0, side, arrowX: 0, arrowY: 0 });
   const active = !disabled && label !== undefined && label !== null && label !== "";
@@ -116,6 +131,10 @@ export function Tooltip({
   // label keeps the plain wrapped rendering, no cap, no footer).
   const wrapText = wrap && typeof label === "string" ? label : null;
   const interactive = wrapText !== null;
+  // tl2563: 可固定的详情卡也要能被鼠标移入（任务书「移到提示上不消失」），
+  // 所以离开触发器/提示卡时走延迟隐藏，留出跨过间隙的时间；默认挂点仍即时隐藏。
+  const hoverableCard = interactive || dismissible;
+  const selfButton = dismissible && ariaLabel !== undefined;
   const wrappedLines = wrapText !== null ? wrapCommandLines(wrapText, maxWidthCh) : null;
   const truncated = wrappedLines !== null && wrappedLines.length > maxLines;
   const visibleText = truncated ? wrappedLines!.slice(0, maxLines).join("\n") : wrapText;
@@ -134,6 +153,10 @@ export function Tooltip({
 
   const show = (delay = 180) => {
     if (!active) return;
+    if (skipFocusShowRef.current) {
+      skipFocusShowRef.current = false;
+      return;
+    }
     clearTimer();
     clearHideTimer();
     showTimerRef.current = window.setTimeout(() => setOpen(true), delay);
@@ -143,14 +166,30 @@ export function Tooltip({
     clearTimer();
     clearHideTimer();
     setCopied(false);
+    setPinned(false);
     setOpen(false);
+  };
+
+  // tl2563: 按需详情的固定/收起。固定后悬停离开与失焦都不隐藏，只有再按一次
+  // 或 Esc 才收起；收起时把焦点交还触发点（Esc 时焦点可能已落在提示里）。
+  const togglePin = () => {
+    if (!active || !dismissible) return;
+    if (pinned) {
+      hide();
+      return;
+    }
+    clearTimer();
+    clearHideTimer();
+    setPinned(true);
+    setOpen(true);
   };
 
   // 任务1033: an interactive card survives the pointer hop from trigger to the
   // card itself (copy button) — leave on the trigger only schedules, entering
   // the card cancels, leaving the card hides.
   const scheduleHide = () => {
-    if (!interactive) {
+    if (pinned) return;
+    if (!hoverableCard) {
       hide();
       return;
     }
@@ -163,6 +202,37 @@ export function Tooltip({
   };
 
   useEffect(() => () => clearHideTimer(), []);
+  useEffect(() => {
+    // 点击提示之外的地方收起固定态（与原生弹层一致）；提示内部的点击不算
+    if (!pinned) return;
+    const onDocPointerDown = (event: PointerEvent) => {
+      const tip = tooltipRef.current;
+      const trigger = triggerRef.current;
+      const target = event.target as Node | null;
+      if (tip && target && tip.contains(target)) return;
+      if (trigger && target && trigger.contains(target)) return;
+      hide();
+    };
+    document.addEventListener("pointerdown", onDocPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onDocPointerDown, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pinned]);
+
+  // tl2563: Esc 收起固定态并把焦点交还触发器（键盘用户可能已把焦点移到提示卡）。
+  const dismissOnEscape = () => {
+    if (!dismissible) {
+      hide();
+      return;
+    }
+    const wasOpen = open;
+    hide();
+    const trigger = triggerRef.current;
+    if (!wasOpen || !trigger) return;
+    skipFocusShowRef.current = true;
+    trigger.focus({ preventScroll: true });
+    // focus() 同步派发 focusin；元素本就已聚焦时不派发，标记在这里一并清掉
+    skipFocusShowRef.current = false;
+  };
 
   const updatePosition = () => {
     const trigger = triggerRef.current;
@@ -247,13 +317,26 @@ export function Tooltip({
     className: triggerClass,
     ...(triggerStyle ? { style: triggerStyle } : null),
     "aria-describedby": open ? id : undefined,
+    ...(selfButton ? { role: "button", tabIndex: 0, "aria-label": ariaLabel, "aria-expanded": pinned } : null),
     onMouseEnter: () => show(delay),
     onMouseLeave: scheduleHide,
-    onPointerDownCapture: hide,
+    // tl2563: 可固定模式下按下即固定/收起；默认挂点仍是「按下即隐藏」
+    onPointerDownCapture: dismissible ? togglePin : hide,
     onFocus: () => show(0),
-    onBlur: hide,
+    onBlur: () => {
+      if (!pinned) hide();
+    },
     onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => {
-      if (event.key === "Escape" || event.key === "Enter" || event.key === " ") hide();
+      if (event.key === "Escape") {
+        dismissOnEscape();
+        return;
+      }
+      if (dismissible && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+        togglePin();
+        return;
+      }
+      if (event.key === "Enter" || event.key === " ") hide();
     },
   };
 
@@ -266,10 +349,11 @@ export function Tooltip({
           <div
             id={id}
             ref={tooltipRef}
-            className={`tooltip tooltip--${position.side}${interactive ? " tooltip--interactive" : ""}`}
+            className={`tooltip tooltip--${position.side}${interactive ? " tooltip--interactive" : ""}${dismissible ? " tooltip--dismissible" : ""}`}
             role="tooltip"
-            onMouseEnter={interactive ? clearHideTimer : undefined}
-            onMouseLeave={interactive ? scheduleHide : undefined}
+            onMouseEnter={hoverableCard ? clearHideTimer : undefined}
+            onMouseLeave={hoverableCard ? scheduleHide : undefined}
+            onKeyDown={dismissible ? dismissOnEscape : undefined}
             onClick={interactive ? (event) => event.stopPropagation() : undefined}
             style={{
               left: position.left,

@@ -34,6 +34,7 @@ import (
 	"os"
 	"reasonix/desktop/internal/desktop/procliveness"
 	"strings"
+	"time"
 
 	"reasonix/internal/agent"
 )
@@ -369,5 +370,8 @@ func (a *App) reconcileRestoredSessionKeys(entries []desktopTabEntry) {
 	if len(entries) == 0 {
 		return
 	}
+	start := time.Now()
 	a.reconcileRestoredSessionLeaseRecords(entries)
+	slog.Info("desktop: startup session leases reconciled", "tabs", len(entries),
+		"reconcile_ms", time.Since(start).Milliseconds())
 }

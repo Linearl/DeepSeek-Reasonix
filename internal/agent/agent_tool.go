@@ -115,9 +115,8 @@ func (t *TaskTool) ProfileNamesLookup() ProfileLookup {
 	return t.profileLookup
 }
 
-// AllowsBackground reports whether run_in_background is honored on the
-// read-only path (task 118 experiment). The agent entry (tl2623) reads it so
-// its receipt status matches what the routed tool actually does.
+// AllowsBackground reports the explicit read-only experiment setting.
+// Actual execution also depends on the parent session and dispatch policy.
 func (r *ReadOnlyTaskTool) AllowsBackground() bool {
 	return r != nil && r.allowBackground
 }
@@ -264,12 +263,15 @@ func (a *AgentTool) directory() []AgentTypeEntry {
 func (a *AgentTool) supportedNames() []string {
 	var names []string
 	seen := map[string]bool{}
+	lookup := a.task.ProfileNamesLookup()
 	for _, entry := range a.directory() {
-		if seen[entry.Name] {
+		if seen[entry.Name] || lookup == nil {
 			continue
 		}
 		seen[entry.Name] = true
-		names = append(names, entry.Name)
+		if _, ok := lookup(entry.Name); ok {
+			names = append(names, entry.Name)
+		}
 	}
 	if len(names) == 0 {
 		return []string{"(none registered; omit agent_type)"}
@@ -310,6 +312,14 @@ func (a *AgentTool) dispatch(ctx context.Context, args json.RawMessage, envelope
 			return "", fmt.Errorf("agent_type %q is %s here: no agent directory is configured in this session; omit agent_type for the general writer agent", agentType, agentTypeUnsupported)
 		}
 		if _, ok := lookup(agentType); !ok {
+			for _, entry := range a.directory() {
+				if entry.Name == agentType {
+					return "", &tool.OperationError{
+						Diagnostic: tool.OperationDiagnostic{Code: "agent_disabled", Recovery: "Check agent(action=list) or re-enable the agent before retrying."},
+						Cause:      fmt.Errorf("agent_type %q is disabled", agentType),
+					}
+				}
+			}
 			return "", fmt.Errorf("agent_type %q is %s here; available types: %s (omit agent_type for the general writer agent)",
 				agentType, agentTypeUnsupported, strings.Join(a.supportedNames(), ", "))
 		}
@@ -318,22 +328,6 @@ func (a *AgentTool) dispatch(ctx context.Context, args json.RawMessage, envelope
 	if readOnly && a.readOnly == nil {
 		return "", fmt.Errorf("read_only dispatch is not configured in this session")
 	}
-	var p struct {
-		RunInBackground bool `json:"run_in_background"`
-	}
-	if err := json.Unmarshal(args, &p); err != nil {
-		return "", fmt.Errorf("invalid args: %w", err)
-	}
-	// Background honoring mirrors read_only_task: the argument only takes
-	// effect while the read-only background experiment is on.
-	background := p.RunInBackground
-	if readOnly {
-		background = background && a.readOnly.AllowsBackground()
-	}
-
-	normalized := normalizeDispatchPrompt(envelope.Prompt)
-	notice := a.recordDispatch(normalized, agentType, background)
-
 	// Route to the SAME implementation instance the hidden entries use; the ref
 	// sink captures the persisted transcript id for the receipt without changing
 	// the (string, error) contract (subagent_ref.go 上行通道先例).
@@ -352,7 +346,8 @@ func (a *AgentTool) dispatch(ctx context.Context, args json.RawMessage, envelope
 		return "", err
 	}
 	ref := SubagentRef(routedCtx)
-	a.rememberRef(normalized, ref)
+	background := subagentDetached(routedCtx)
+	notice := a.recordDispatch(normalizeDispatchPrompt(envelope.Prompt), agentType, background, ref)
 	return a.renderResult(out, ref, agentType, readOnly, background, notice), nil
 }
 
@@ -383,11 +378,11 @@ func rebindDispatchArgs(args json.RawMessage, agentType string) (json.RawMessage
 
 // recordDispatch appends the anti-duplication history row and returns the
 // duplicate notice for this dispatch (empty when the normalized prompt is new).
-func (a *AgentTool) recordDispatch(normalized, agentType string, background bool) string {
+func (a *AgentTool) recordDispatch(normalized, agentType string, background bool, ref string) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	notice := ""
-	for i := range a.history {
+	for i := len(a.history) - 1; i >= 0; i-- {
 		if a.history[i].normalizedPrompt == normalized {
 			state := "already dispatched earlier"
 			if a.history[i].background {
@@ -402,27 +397,11 @@ func (a *AgentTool) recordDispatch(normalized, agentType string, background bool
 			break
 		}
 	}
-	a.history = append(a.history, agentDispatchRecord{normalizedPrompt: normalized, agentType: agentType, background: background})
+	a.history = append(a.history, agentDispatchRecord{normalizedPrompt: normalized, agentType: agentType, background: background, ref: ref})
 	if len(a.history) > agentDispatchHistoryLimit {
 		a.history = a.history[len(a.history)-agentDispatchHistoryLimit:]
 	}
 	return notice
-}
-
-// rememberRef back-fills the transcript ref of the most recent matching
-// dispatch so later duplicate notices can name the agentId.
-func (a *AgentTool) rememberRef(normalizedPrompt, ref string) {
-	if ref == "" {
-		return
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for i := len(a.history) - 1; i >= 0; i-- {
-		if a.history[i].normalizedPrompt == normalizedPrompt {
-			a.history[i].ref = ref
-			return
-		}
-	}
 }
 
 // renderResult prepends the structured receipt line (第 5 条 — Reasonix's

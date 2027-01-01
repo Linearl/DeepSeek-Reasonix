@@ -986,10 +986,12 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	memOptions := memory.Options{CWD: root, UserDir: config.MemoryUserDir()}
 	memReused := false
 	var mem *memory.Set
+	var memFingerprint string
 	if reusePrompt && opts.ReuseAssembly.Memory != nil {
 		if fingerprint := opts.ReuseAssembly.MemoryFingerprint; fingerprint != "" &&
 			fingerprint == memory.FingerprintFor(memOptions) {
 			mem = opts.ReuseAssembly.Memory
+			memFingerprint = fingerprint
 			memReused = true
 		}
 	}
@@ -1002,41 +1004,26 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		reusePrompt = false
 	}
 	if !memReused {
-		if _, err := memory.StoreFor(config.MemoryUserDir(), root).MigrateV2(); err != nil {
+		if _, err := memory.StoreFor(memOptions.UserDir, root).MigrateV2(); err != nil {
 			sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelWarn, Text: "Memory metadata migration did not complete.", Detail: err.Error()})
 		}
 	}
 	promptSegs.mark("memory_migrate")
-	// Record activation: pinned on facts that only pin through the legacy
-	// default, so the pinned budget and /memory act on explicit choices.
-	// Injection is unchanged; each rewrite keeps a rollback revision, and the
-	// budget check passes by construction — a body-for-body replacement never
-	// grows the total.
-	if !memReused {
-		if _, err := memory.StoreFor(config.MemoryUserDir(), root).MaterializeLegacyPinned(); err != nil {
+	// Preserve the gate boundary: materialize with the existing write policy,
+	// then select the new session's injection modes before loading the snapshot.
+	pinnedDone := func(err error) {
+		if err != nil {
 			sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelWarn, Text: "Legacy pinned-memory materialization did not complete.", Detail: err.Error()})
 		}
+		promptSegs.mark("memory_pinned")
+		memory.SetPinnedIndexMode(cfg.Agent.ExperimentalPinnedIndex)
+		memory.SetMemoryIndexSlimMode(cfg.Agent.ExperimentalMemoryIndexSlim)
+		agent.SetCheckpointDriftGate(cfg.Agent.ExperimentalCheckpointDrift)
 	}
-	promptSegs.mark("memory_pinned")
-	// tl1193b: resolve the plan-E pinned-index lab switch (agent
-	// experimental_pinned_index) into the memory package gate once before the
-	// first Load — capabilityGroups boot-snapshot precedent, restart to apply.
-	// Default off keeps the legacy full-body pinned injection byte-for-byte.
-	memory.SetPinnedIndexMode(cfg.Agent.ExperimentalPinnedIndex)
-	// tl1733: resolve the injection-slimming lab switch (agent
-	// experimental_memory_index_slim) the same way — ON is the emergency
-	// bypass (background index stops injecting, pinned only), OFF keeps the
-	// default slimmed injection pipeline. Restart to apply.
-	memory.SetMemoryIndexSlimMode(cfg.Agent.ExperimentalMemoryIndexSlim)
-	// tl2024: resolve the checkpoint external-change drift detector gate
-	// (agent experimental_checkpoint_drift) the same way — the load path reads
-	// one atomic word instead of re-parsing config on every load/save
-	// classify; the desktop flip re-stores the gate live so the banner path
-	// applies without a restart. Default off keeps the load path
-	// byte-identical (iron rule 2).
-	agent.SetCheckpointDriftGate(cfg.Agent.ExperimentalCheckpointDrift)
-	if !memReused {
-		mem = memory.Load(memOptions)
+	if memReused {
+		pinnedDone(nil)
+	} else {
+		mem, memFingerprint = memory.LoadForBoot(memOptions, pinnedDone)
 	}
 	promptSegs.mark("memory_load")
 	projectChecks := instruction.ExtractHostChecks(mem.Docs)
@@ -1058,10 +1045,8 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	var skillStore *skill.Store
 	var skills []skill.Skill
 	var allSkillStore *skill.Store
-	var allSkills []skill.Skill
 	if canReuseSkills {
 		skills = opts.ReuseAssembly.Skills
-		allSkills = skills
 		// tl1224 禁用仍注入修复：the reuse branch used to build the live store
 		// with NO config filters — a no-op/provider/MCP-only rebuild swapped in
 		// an unfiltered store, so config-disabled skills and excluded roots
@@ -1077,6 +1062,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 			DisabledNames: collabDisabledSkillNames(cfg), DisableBuiltinNames: featureGatedBuiltinNames(cfg),
 			MaxDepth: cfg.SkillMaxDepth(), Stderr: io.Discard,
 		})
+		skillStore.ConfigureUsage(config.StatsDir(), opts.StatsSource)
 		allSkillStore = skill.New(skill.Options{
 			ProjectRoot: root, CustomPaths: cfg.SkillCustomPaths(), PluginPaths: cfg.PluginPackageSkillOwners(),
 			PluginAgentPaths: cfg.PluginPackageAgentOwners(), ExcludedPaths: cfg.SkillExcludedPaths(),
@@ -1086,9 +1072,8 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 			sysPrompt = opts.ReuseAssembly.SystemPrompt
 		}
 	} else {
-		// Task 919: both stores read the same on-disk skill tree and differ only
-		// in disabled-name filters, so they share one parse cache — the second
-		// List() reuses the first's parses instead of re-reading every file.
+		// Management always lists its live store. Share the parse cache but
+		// leave its directory walk and sidecar validation until that first use.
 		parseCache := skill.NewParseCache()
 		skillStore = skill.New(skill.Options{
 			ProjectRoot: root, CustomPaths: cfg.SkillCustomPaths(), PluginPaths: cfg.PluginPackageSkillOwners(),
@@ -1097,9 +1082,9 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 			MaxDepth: cfg.SkillMaxDepth(), Stderr: opts.Stderr, ParseCache: parseCache,
 		})
 		skillStore.ConfigureInvocationPolicy("", nil)
+		skillStore.ConfigureUsage(config.StatsDir(), opts.StatsSource)
 		skills = skillStore.List()
 		allSkillStore = skill.New(skill.Options{ProjectRoot: root, CustomPaths: cfg.SkillCustomPaths(), PluginPaths: cfg.PluginPackageSkillOwners(), PluginAgentPaths: cfg.PluginPackageAgentOwners(), ExcludedPaths: cfg.SkillExcludedPaths(), MaxDepth: cfg.SkillMaxDepth(), Stderr: io.Discard, ParseCache: parseCache})
-		allSkills = allSkillStore.List()
 		if implicitSkillInvocation {
 			sysPrompt += "\n\n" + skill.InvocationPolicyBlock()
 		}
@@ -1775,13 +1760,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	if customAgentsErr != nil {
 		slog.Warn("boot: custom agents", "err", customAgentsErr)
 	}
-	profileLookup := agent.CustomAgentProfileLookup(func(name string) (agent.ProfileDefinition, bool) {
-		sk, ok := skillStore.Read(name)
-		if !ok || sk.RunAs != skill.RunSubagent {
-			return agent.ProfileDefinition{}, false
-		}
-		return agent.ProfileFromSkill(skillStore.Prepare(sk)), true
-	}, customAgents)
+	profileLookup := agent.CustomAgentProfileLookup(skillProfileLookup(skillStore), customAgents)
 	profileConfigModel := func(profile string) string {
 		for _, key := range SubagentModelKeys(profile) {
 			if m := strings.TrimSpace(cfg.Agent.SubagentModels[key]); m != "" {
@@ -1940,9 +1919,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		reg.Add(readOnlyTaskTool)
 		return "enabled read_only_task."
 	}
-	// tl2623: agent 类型目录与一等入口注册——目录实现见 agent_directory.go
-	//（boot 期快照名单 + 查询时活解析，不进 provider schema）。
-	agentTypesSource := agentTypeEntries(skillStore, customAgents)
+	agentTypesSource := agentTypeEntries(skillStore, customAgents, allSkillStore, collabDisabledSkillNames(cfg))
 	addAgentTool := func() string {
 		if opts.Ablation.Off(ablation.Subagent) {
 			return "agent tool is disabled for this run."
@@ -2294,11 +2271,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		var slashEntries []command.SlashEntry
 		if includeSkills && implicitSkillInvocation {
 			for _, sk := range loadSlashSkills() {
-				slashEntries = append(slashEntries, command.SlashEntry{
-					Name:        sk.SlashName(),
-					Description: sk.Description,
-					Render:      func(args []string) string { return skillStore.Render(sk, strings.Join(args, " ")) },
-				})
+				slashEntries = append(slashEntries, control.SkillSlashEntry(skillStore, sk))
 			}
 		}
 		for _, cmd := range cmds {
@@ -2939,8 +2912,11 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	}
 	// 144: only a host that can create sessions gets the creator tool.
 	// Task 173 ⑦ additionally lets the panel withhold it even then.
-	if opts.OnCreateCollabSession != nil && cfg.Agent.SessionCollabAllowCreate {
-		reg.Add(agent.NewCreateCollabSessionTool(root, opts.OnCreateCollabSession))
+	if create := opts.OnCreateCollabSession; create != nil && cfg.Agent.SessionCollabAllowCreate {
+		reg.Add(agent.NewCreateCollabSessionTool(root, func(req agent.CreateCollabSessionRequest) (agent.CreateCollabSessionResult, error) {
+			req.CallerSessionPath = executor.SessionPath()
+			return create(req)
+		}))
 	}
 	// 154 sub-item A: only a host that can delete sessions gets the tool.
 	// Task 173 ②: the panel's 「允许删除其他会话」 gates it the same way —
@@ -3168,7 +3144,6 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		Host:                           pluginHost,
 		Commands:                       cmds,
 		Skills:                         skills,
-		AllSkills:                      allSkills,
 		SkillStore:                     skillStore,
 		AllSkillStore:                  allSkillStore,
 		DisableImplicitSkillInvocation: !implicitSkillInvocation,
@@ -3486,7 +3461,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		// segments and the shell probe instead of paying for work whose
 		// result the reuse branch discards.
 		Memory:            mem,
-		MemoryFingerprint: memory.FingerprintFor(memOptions),
+		MemoryFingerprint: memFingerprint,
 		Shell:             shell,
 	}
 	// Task 125: one greppable line answers "startup ~9s, where did it go?"

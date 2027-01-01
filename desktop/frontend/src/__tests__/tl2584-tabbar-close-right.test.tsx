@@ -84,9 +84,9 @@ async function checkClose(expected: string[], activeAfter: string, next?: string
 // Start with the same backing order every time. Enter split through the actual menu.
 for (const [split, anchor, closed, next] of [
   [false, "A", ["B", "C"], "A"], [false, "B", ["C"], undefined], [false, "C", [], undefined],
-  [true, "B", [], undefined], [true, "C", ["B"], "C"], [true, "A", ["C", "B"], "A"],
+  [true, "B", [], undefined], [true, "C", ["B"], undefined], [true, "A", ["C", "B"], "A"],
 ] as const) {
-  const active = split && anchor === "B" ? "C" : "B";
+  const active = split ? "C" : "B";
   await act(async () => render(abc, active));
   if (split) {
     await open("B");
@@ -187,7 +187,7 @@ Object.defineProperty(navigator, "language", { configurable: true, value: "zh" }
 localStorage.setItem("desktop:splitPreviewTier", "0.6");
 let view!: ReturnType<typeof useSplitView>;
 function SplitProbe({ ids }: { ids: string[] }) {
-  const current = useSplitView();
+  const current = useSplitView(tabMetas(ids, "A"), "A");
   useLayoutEffect(() => { view = current; });
   return (
     <LocaleProvider>

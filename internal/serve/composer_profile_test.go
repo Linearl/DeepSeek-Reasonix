@@ -19,6 +19,34 @@ type checkedAnswerAPI struct {
 
 func (s *checkedAnswerAPI) AnswerQuestionChecked(string, []event.AskAnswer) error { return s.err }
 
+func TestServeComposerOmittedApprovalAndAutopilot(t *testing.T) {
+	for _, bound := range []string{"8h", "0s"} {
+		t.Run(bound, func(t *testing.T) {
+			srv, ctrl := tl2382TestServer(t, bound)
+			t.Cleanup(ctrl.Close)
+			ctrl.SetToolApprovalMode(control.ToolApprovalAsk)
+			for _, bad := range []string{`""`, `null`, `"unknown"`} {
+				status, _ := tl2382Post(t, srv, `{"collaborationMode":"autopilot","toolApprovalMode":`+bad+`}`)
+				if status != http.StatusServiceUnavailable || ctrl.AutopilotActive() || ctrl.ToolApprovalMode() != control.ToolApprovalAsk {
+					t.Fatalf("invalid approval %s: status=%d active=%v mode=%s", bad, status, ctrl.AutopilotActive(), ctrl.ToolApprovalMode())
+				}
+			}
+			want := control.ToolApprovalAsk
+			if bound == "8h" {
+				want = control.ToolApprovalYolo
+			}
+			status, body := tl2382Post(t, srv, `{"collaborationMode":"autopilot"}`)
+			if status != http.StatusOK || ctrl.AutopilotActive() != (bound == "8h") || ctrl.ToolApprovalMode() != want {
+				t.Fatalf("autopilot: %d %s active=%v mode=%s", status, body, ctrl.AutopilotActive(), ctrl.ToolApprovalMode())
+			}
+			status, body = tl2382Post(t, srv, `{"collaborationMode":"plan"}`)
+			if status != http.StatusOK || ctrl.AutopilotActive() || !ctrl.PlanMode() || ctrl.ToolApprovalMode() != want {
+				t.Fatalf("plan: %d %s active=%v mode=%s", status, body, ctrl.AutopilotActive(), ctrl.ToolApprovalMode())
+			}
+		})
+	}
+}
+
 func TestServeComposerProfileAndCheckedAnswer(t *testing.T) {
 	bc := NewBroadcaster()
 	ctrl := control.New(control.Options{Sink: bc})

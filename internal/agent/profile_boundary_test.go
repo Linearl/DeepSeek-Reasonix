@@ -49,7 +49,7 @@ func assertFieldSet(t *testing.T, what string, v any, want []string) {
 // into a workflow definition language.
 func TestProfileDefinitionStaysWorkerIdentityOnly(t *testing.T) {
 	assertFieldSet(t, "ProfileDefinition", ProfileDefinition{}, []string{
-		"Name", "Body", "AllowedTools", "Model", "Effort", "ReadOnly", "Invocation", "NamedBuiltin",
+		"Name", "Body", "AllowedTools", "Model", "Effort", "ReadOnly", "Invocation", "NamedBuiltin", "SkillOrigin",
 	})
 }
 
@@ -59,7 +59,7 @@ func TestDelegationSpecMembersStaySeparate(t *testing.T) {
 	})
 	assertFieldSet(t, "TaskSpec", TaskSpec{}, []string{"Objective", "Description"})
 	assertFieldSet(t, "WorkerSpec", WorkerSpec{}, []string{
-		"Kind", "Name", "Profile", "SystemPrompt", "UseProfilePrompt", "Model", "Effort",
+		"Kind", "Name", "Profile", "SystemPrompt", "UseProfilePrompt", "Model", "Effort", "SkillOrigin",
 	})
 	assertFieldSet(t, "CapabilityGrant", CapabilityGrant{}, []string{
 		"ReadOnly", "AllowNoTools", "CallTools", "ProfileTools", "WritePaths",
@@ -100,6 +100,12 @@ func TestProfileFromSkillPopulatesEveryIdentityField(t *testing.T) {
 	for i := range rt.NumField() {
 		if rt.Field(i).Name == "NamedBuiltin" {
 			continue // derived from the name, not carried on the Skill
+		}
+		if rt.Field(i).Name == "SkillOrigin" {
+			if !rv.Field(i).IsZero() {
+				t.Error("a bare skill cannot establish a live store origin")
+			}
+			continue
 		}
 		if rv.Field(i).IsZero() {
 			t.Errorf("ProfileFromSkill left %s unset — the projection dropped a worker identity field", rt.Field(i).Name)

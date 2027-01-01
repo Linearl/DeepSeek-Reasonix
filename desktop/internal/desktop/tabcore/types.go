@@ -24,8 +24,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"reasonix/desktop/internal/desktop/appruntime"
 	"reasonix/desktop/internal/desktop/applog"
+	"reasonix/desktop/internal/desktop/appruntime"
 	"reasonix/desktop/internal/desktop/silenttrace"
 	"reasonix/internal/agent"
 	"reasonix/internal/fileutil"
@@ -87,8 +87,8 @@ type WorkspaceTab struct {
 	TopicTitleSource  string // auto or manual; controls localization at API boundaries
 	SessionPath       string // exact .jsonl file this tab continues
 	SessionGeneration uint64 // bumps on session rotation (clear/new); frontend hydrate identity
-	// restoredMissingPath (tl 1266) 记录「恢复时点实体查无」的那条声明路径：
-	// restorePersistedTabs 在还原持久化 tab 布局时对 entry.SessionPath 做一次
+	ApprovalRevision  string // per-incarnation write token under App.Mu, never persisted
+	// restoredMissingPath (tl 1266) 记录还原布局时实体查无的路径。restorePersistedTabs 对 entry.SessionPath 做一次
 	// 存在性判定，查无则存路径本身。这是唯一能安全区分「重启后恢复的旧会话
 	// （文件该在而不在）」与「本进程新建会话（文件尚未首轮落盘）」的时刻——
 	// 新建 tab 不带标记。存路径而非布尔是有意的：标记只对同一路径生效
@@ -625,6 +625,7 @@ type TabEventSink struct {
 	BotSink           event.Sink // optional: when set, events are also forwarded here
 	BotSinkGen        uint64
 	Turn              turnSubmissionState // stays reserved through the end of TurnDone fan-out
+	idleEviction      idleEvictionWait
 	// #9601: runtime events emitted while ctx is still nil (a tab sink is
 	// created before setContext installs the wails Context) were previously
 	// dropped by emitRuntimeEvent, but the same Emit still set the
@@ -649,6 +650,7 @@ type TabEventSink struct {
 // implements it with *App; lock acquisition stays main-side (D14).
 type Host interface {
 	TabByEventSinkID(sinkID string) *WorkspaceTab
+	HasTabController(sinkID string) bool
 	ReconcileWorkspaceForTab(tabID string)
 	ClearForegroundSubagents(tabID string)
 	NoteSubagentActivity(tabID, subagentRef string)
@@ -2156,6 +2158,8 @@ type HistoryMessage struct {
 	ToolName           string                    `json:"toolName,omitempty"`
 	ToolResultArchived bool                      `json:"toolResultArchived,omitempty"`
 	ToolResultError    string                    `json:"toolResultError,omitempty"`
+	// Structured local evidence survives output archival.
+	HeartbeatReceipt *provider.HeartbeatReceipt `json:"heartbeatReceipt,omitempty"`
 	// Execution is local shell metadata restored onto ToolCards after history
 	// reload. Omitted when absent so older frontends ignore it safely.
 	Execution *provider.ToolExecution `json:"execution,omitempty"`
@@ -2472,9 +2476,9 @@ type TurnTraceRecord struct {
 
 	// GoCounted（tl1980）：本回合的 Go 摘要已并入进程级趋势累计面——重复
 	// TurnDone（tl1979r2 双落形态）不重复计趋势。不进 telemetry 快照。
-	GoCounted bool `json:"-"`
-	FenceDrops   int64 `json:"fenceDrops,omitempty"`   // stream-fence 丢弃
-	ReplaySkips  int64 `json:"replaySkips,omitempty"`  // replay 已渲染跳过
+	GoCounted   bool  `json:"-"`
+	FenceDrops  int64 `json:"fenceDrops,omitempty"`  // stream-fence 丢弃
+	ReplaySkips int64 `json:"replaySkips,omitempty"` // replay 已渲染跳过
 }
 
 type DesktopTabsFile struct {
@@ -2883,6 +2887,8 @@ func RecordHistoryDisplayEvent(buffer *DisplayTurnBuffer, e event.Event) {
 			ToolName:        toolName,
 			Content:         display,
 			ToolResultError: errPreview,
+
+			HeartbeatReceipt: e.Tool.HeartbeatReceipt.Confirmed(callID, toolName, e.Tool.RunState),
 		}})
 	case event.Notice:
 		// tl1923: transient notices are live-only — the live wire event already
@@ -2983,6 +2989,7 @@ func displayEventFromEnvelope(envelope turnevent.Envelope) (event.Event, bool) {
 	e.Code = w.Code
 	if w.Tool != nil {
 		e.Tool = event.Tool{
+			RunState: w.Tool.RunState, HeartbeatReceipt: w.Tool.HeartbeatReceipt,
 			ID: w.Tool.ID, Name: w.Tool.Name, Args: w.Tool.Args, ResolvedName: w.Tool.ResolvedName,
 			CapabilityID: w.Tool.CapabilityID, Output: w.Tool.Output, Err: w.Tool.Err,
 			ReadOnly: w.Tool.ReadOnly, Truncated: w.Tool.Truncated, DurationMs: w.Tool.DurationMs,
@@ -3336,6 +3343,7 @@ func (s *TabEventSink) SetRuntimeEpoch(epoch string) {
 	s.Mu.Lock()
 	if s.RuntimeEpoch != epoch {
 		s.Turn.submissionID = ""
+		s.idleEviction.retry = nil
 	}
 	s.RuntimeEpoch = epoch
 	s.Mu.Unlock()
@@ -3343,6 +3351,7 @@ func (s *TabEventSink) SetRuntimeEpoch(epoch string) {
 
 func (s *TabEventSink) ClearContext() {
 	s.Mu.Lock()
+	s.idleEviction.retry = nil
 	s.Ctx = nil
 	// The #9601 Context-less buffer is the second resting place for the same
 	// stale events the runtimeEvents.Clear() below drains: events that arrived
@@ -4313,21 +4322,14 @@ const MaxTraceTurnsPerSession = 32
 // RuntimeStateChanged 迁入（回调走 Host）
 func (s *TabEventSink) RuntimeStateChanged(snapshot event.RuntimeStateSnapshot) {
 	id, host := s.Binding()
-	if host == nil {
+	if host == nil || !host.HasTabController(id) {
 		return
 	}
-	tab := host.TabByEventSinkID(id)
-	if tab == nil || tab.Ctrl == nil {
-		return
-	}
-	// 任务510: 落后修订/换纪元的事件曾在此被静默丢弃——若最新状态从未推给前端，
-	// turn 开始态就只能等周期 sync 兜底（用户实测约 40s 才恢复，期间 composer 处于
-	// unknown 降级态、停止按钮整个消失）。改为统一补发当前投影：
-	// emitProjectTreeRuntimeChangedWithLegacy 重新采样控制器现状，事件本身过期与
-	// 否不影响投影正确性；投影内容不变时后端 revision 不前移、前端 reducer 判
-	// duplicate 不通知，重复事件不会形成风暴。上游合并器（event.coalescer）已把
-	// 高频状态事件收敛过一轮，此处不再有额外放大。
+	// Even stale events must republish the current projection (任务510).
 	host.EmitProjectTreeRuntimeChangedWithLegacy()
+	if snapshot.Phase == "idle" && !snapshot.ActiveWork() {
+		s.WakeIdleEviction()
+	}
 }
 
 // EventMirror is the sink-facing slice of the session-takeover frame mirror

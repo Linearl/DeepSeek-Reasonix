@@ -91,31 +91,31 @@ func TestTL2309EvictionArmedIdentityGate(t *testing.T) {
 	a, tab := tl1281EvictableTab(t, path)
 	a.activeTabID = "other_tab"
 
-	armedTab, seq1, ok := a.armTabEviction(tab.ID)
-	if !ok || armedTab != tab || seq1 == 0 {
+	first, ok := a.armTabEviction(tab.ID)
+	if !ok || first.tab != tab || first.seq == 0 {
 		t.Fatal("fixture premise: arming must return the live tab and a fresh generation")
 	}
 	// 离开②武装更新的序号：离开①的回调即刻过期。
-	_, seq2, ok := a.armTabEviction(tab.ID)
-	if !ok || seq2 != seq1+1 {
-		t.Fatalf("fixture premise: consecutive arms must bump the generation, got %d then %d", seq1, seq2)
+	second, ok := a.armTabEviction(tab.ID)
+	if !ok || second.seq != first.seq+1 {
+		t.Fatalf("fixture premise: consecutive arms must bump the generation, got %d then %d", first.seq, second.seq)
 	}
 
 	a.mu.RLock()
 	current := a.tabEvictionLeaveSeq[tab.ID]
 	a.mu.RUnlock()
-	if current != seq2 {
-		t.Fatalf("fixture premise: latest leave seq = %d, want %d", current, seq2)
+	if current != second.seq {
+		t.Fatalf("fixture premise: latest leave seq = %d, want %d", current, second.seq)
 	}
 
 	// 破坏即红①的对偶：过期回调（seq1）必须弃权，控制器保持原样。
-	runIdleTabEviction(a, tab.ID, armedTab, seq1, tabRevisitPolicy{})
+	runIdleTabEviction(a, first, tabRevisitPolicy{})
 	if tab.Ctrl == nil {
 		t.Fatal("a callback armed by an older leave must be discarded: the newer leave's debounce window is still running")
 	}
 
 	// 最新武装（seq2）照常驱逐。
-	runIdleTabEviction(a, tab.ID, armedTab, seq2, tabRevisitPolicy{})
+	runIdleTabEviction(a, second, tabRevisitPolicy{})
 	if tab.Ctrl != nil {
 		t.Fatal("the latest armed eviction must still land")
 	}

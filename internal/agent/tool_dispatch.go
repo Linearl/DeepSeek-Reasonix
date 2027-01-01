@@ -27,16 +27,27 @@ func (a *Agent) dispatchResolvedTool(ctx context.Context, plan *toolCallPlan) (r
 	return retryResult, retryImages, execution, retryErr
 }
 
+// The paging prefix cannot prove a write. Bind editable ranges to the
+// writer's bounded raw snapshot without changing the delivered window.
+func (a *Agent) requiresFullReadSnapshot(plan *toolCallPlan) bool {
+	if plan.evidenceName == "read_file" && a.reads.gates && a.task.ledger != nil && registryHasWriterTools(a.svc.tools) {
+		return true
+	}
+	if !a.readPipelineActive() || plan.readTaskID == "" {
+		return false
+	}
+	ob, ok := a.turn.readShadow.coord.Get(plan.readTaskID)
+	return ok && ob.Requirement.WholeFile
+}
+
 func (a *Agent) invokeResolvedTool(ctx context.Context, plan *toolCallPlan) (result string, images []string, execution *tool.ShellExecution, err error) {
 	runTool, runArgs := plan.runTool, plan.runArgs
 	if reader, ok := runTool.(tool.ReadExecutor); ok {
 		start := time.Now()
 		readCtx, cancel := context.WithTimeout(ctx, a.readTimeRemaining(plan.readTaskID))
 		defer cancel()
-		if a.readPipelineActive() && plan.readTaskID != "" {
-			if ob, ok := a.turn.readShadow.coord.Get(plan.readTaskID); ok && ob.Requirement.WholeFile {
-				readCtx = tool.WithFullReadSnapshot(readCtx)
-			}
+		if a.requiresFullReadSnapshot(plan) {
+			readCtx = tool.WithFullReadSnapshot(readCtx)
 		}
 		var env tool.ReadResultEnvelope
 		result, env, err = reader.ExecuteRead(readCtx, runArgs)

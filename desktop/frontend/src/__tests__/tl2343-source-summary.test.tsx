@@ -103,6 +103,8 @@ eq(cost?.textContent, resolveSourceCostReadout({ cost: 1.2345, currency: "USD" }
 const firstRow = document.querySelector<HTMLElement>(".context-panel__source-row");
 const details = firstRow?.querySelector("details");
 ok(details instanceof HTMLElement, "source breakdown disclosure remains available");
+ok(!!details && !details.open && details.contains(first), "duplicate source totals are inside the closed breakdown");
+ok(!!details?.querySelector("summary")?.textContent?.includes(tFor("en")("context.sourceExecutor")), "source disclosures name their source");
 if (details instanceof HTMLElement) {
   await act(async () => { details.open = true; details.dispatchEvent(new Event("toggle", { bubbles: true })); await wait(); });
 }

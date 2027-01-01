@@ -19,12 +19,7 @@ import {
 /** Delay (ms) before showing badges after modifier is held. */
 const SHOW_DELAY_MS = 250;
 
-type TopicShortcutEntry = {
-  scope: "global" | "project";
-  workspaceRoot: string;
-  topicId: string;
-  sessionPath?: string;
-};
+type TopicShortcutEntry = () => void;
 
 type TopicShortcutKeyboardEvent = Pick<globalThis.KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "defaultPrevented" | "target">;
 
@@ -68,6 +63,10 @@ export function useTopicShortcuts(
   const [showBadges, setShowBadges] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const heldRef = useRef(false);
+  const visibleTopicsRef = useRef<TopicShortcutEntry[]>([]);
+  const onVisibleTopicsChange = useCallback((topics: TopicShortcutEntry[]) => {
+    visibleTopicsRef.current = topics;
+  }, []);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -92,6 +91,11 @@ export function useTopicShortcuts(
     const onKeydown = (event: globalThis.KeyboardEvent) => {
       if (!isPlatformModifierKey(event.key, platform)) {
         if (heldRef.current) hideBadges();
+        const index = topicShortcutIndexFromEvent(event, platform);
+        if (index !== null) {
+          event.preventDefault();
+          visibleTopicsRef.current[index]?.();
+        }
         return;
       }
       if (!hasOnlyPlatformModifier(event, platform)) {
@@ -126,7 +130,7 @@ export function useTopicShortcuts(
     };
   }, [enabled, platform, clearTimer, hideBadges]);
 
-  return { showBadges, hideBadges };
+  return { showBadges, hideBadges, onVisibleTopicsChange };
 }
 
 export type { TopicShortcutEntry };

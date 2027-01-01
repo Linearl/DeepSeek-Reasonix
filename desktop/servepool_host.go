@@ -70,6 +70,7 @@ func (a *App) startServePool(ctx context.Context) {
 	mgr.ReapOrphanSpawns()
 	token := loadOrCreateGatewayToken()
 	gw := servepool.NewGateway(mgr, token)
+	configurePlanGateway(gw, token, loadServePoolSettings())
 	// tl2212: the virtual "global" scope must read the same session directory
 	// as the desktop's own Global tab — desktopSessionDir("") resolves to the
 	// global-workspace project session dir, exactly what tabSessionDir hands
@@ -403,8 +404,11 @@ func gatewayPort() int {
 }
 
 type servepoolSettings struct {
-	Enabled bool `json:"enabled"`
-	Port    int  `json:"port,omitempty"`
+	DenyPlanUsage       bool `json:"deny_plan_usage,omitempty"`
+	PlanUsageTTLSeconds int  `json:"plan_usage_ttl_seconds,omitempty"`
+	PlanUsagePerMinute  int  `json:"plan_usage_per_minute,omitempty"`
+	Enabled             bool `json:"enabled"`
+	Port                int  `json:"port,omitempty"`
 	// ServeConnectBase is the tl1539 QR base override (config key
 	// serve_connect_base_override): a tunnel/public base such as
 	// https://xxx.trycloudflare.com the connect QR encodes instead of the
@@ -413,12 +417,37 @@ type servepoolSettings struct {
 }
 
 func loadServePoolSettings() servepoolSettings {
+	return readServePoolSettings(servepoolSettingsPath())
+}
+
+// Older settings omit this field. Once present, only a single explicit
+// false permits access. Decode siblings even if the policy is malformed.
+type planUsageDenyField struct {
+	seen, denied bool
+}
+
+func (d *planUsageDenyField) UnmarshalJSON(raw []byte) error {
+	d.denied = d.seen || string(raw) != "false"
+	d.seen = true
+	return nil
+}
+
+func readServePoolSettings(path string) servepoolSettings {
 	var s servepoolSettings
-	b, err := os.ReadFile(servepoolSettingsPath())
-	if err != nil {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
 		return s
 	}
-	_ = json.Unmarshal(b, &s)
+	wire := &struct {
+		*servepoolSettings
+		Deny planUsageDenyField `json:"deny_plan_usage"`
+	}{servepoolSettings: &s}
+	if err != nil || json.Unmarshal(b, &wire) != nil || wire == nil {
+		slog.Warn("servepool: invalid gateway settings, plan usage disabled")
+		s.DenyPlanUsage = true
+		return s
+	}
+	s.DenyPlanUsage = wire.Deny.denied
 	return s
 }
 

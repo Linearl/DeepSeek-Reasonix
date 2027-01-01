@@ -8,6 +8,8 @@ import (
 
 // Tool is the JSON form of an event.Tool.
 type Tool struct {
+	HeartbeatReceipt *provider.HeartbeatReceipt `json:"heartbeatReceipt,omitempty"`
+
 	Diagnostic        json.RawMessage       `json:"diagnostic,omitempty"`
 	RunState          provider.ToolRunState `json:"runState,omitempty"`
 	Verifying         bool                  `json:"verifying,omitempty"`
@@ -27,7 +29,7 @@ type Tool struct {
 	EndedAt           int64                 `json:"endedAt,omitempty"`
 	Partial           bool                  `json:"partial,omitempty"`
 	ArgChars          int                   `json:"argChars,omitempty"`
-	ArgsPreview       string                `json:"argsPreview,omitempty"` // tl1475: bounded head+tail excerpt of still-streaming args; display-only
+	ArgsPreview       string                `json:"argsPreview,omitempty"`  // tl1475: bounded head+tail excerpt of still-streaming args; display-only
 	TokensPerSec      int                   `json:"tokensPerSec,omitempty"` // tl1912 / #9521: sub-agent live streaming rate (tok/s)
 	Refreshed         bool                  `json:"refreshed,omitempty"`
 	ParentID          string                `json:"parentId,omitempty"`
@@ -63,6 +65,7 @@ func toWireTool(in event.Tool) *Tool {
 		SubagentRef: in.SubagentRef, SubagentStatus: in.SubagentStatus,
 		SubagentErrorCode: in.SubagentErrorCode, SubagentRetryable: in.SubagentRetryable,
 	}
+	wt.HeartbeatReceipt = in.HeartbeatReceipt.Confirmed(in.ID, in.Name, in.RunState)
 	if in.Profile != nil {
 		wt.Profile = &Profile{Model: in.Profile.Model, Effort: in.Profile.Effort}
 	}

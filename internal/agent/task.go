@@ -23,8 +23,8 @@ import (
 	"reasonix/internal/sandbox"
 	"reasonix/internal/subagentmailbox"
 	"reasonix/internal/textutil"
-	"reasonix/internal/turntrace"
 	"reasonix/internal/tool"
+	"reasonix/internal/turntrace"
 	"reasonix/internal/workspacelease"
 )
 
@@ -61,12 +61,7 @@ const maxConcurrentBackgroundTasks = DefaultMaxParallelWriters
 func (b foregroundOnlyBash) Name() string { return "bash" }
 
 func (b foregroundOnlyBash) Description() string {
-	desc := strings.TrimSpace(b.inner.Description())
-	if desc == "" {
-		desc = "Execute a command in the shell and return combined stdout/stderr."
-	}
-	desc = strings.Replace(desc, "Execute a command in the shell", "Execute a foreground command in the shell", 1)
-	return desc + " Background execution is unavailable inside subagents."
+	return subagentBashDescription(b.inner) + " Background execution is unavailable inside subagents."
 }
 
 func (foregroundOnlyBash) Schema() json.RawMessage {
@@ -91,12 +86,7 @@ func (b foregroundOnlyBash) ReadOnly() bool { return b.inner.ReadOnly() }
 func (b readOnlyBash) Name() string { return "bash" }
 
 func (b readOnlyBash) Description() string {
-	desc := strings.TrimSpace(b.inner.Description())
-	if desc == "" {
-		desc = "Execute a command in the shell and return combined stdout/stderr."
-	}
-	desc = strings.Replace(desc, "Execute a command in the shell", "Execute a foreground read-only command in the shell", 1)
-	return desc + " Only permission-classified read-only commands are allowed; shell operators, background execution, process preservation, and write-capable arguments are blocked."
+	return subagentBashDescription(b.inner) + " Only permission-classified read-only commands are allowed. Shell operators, background execution, process preservation and writes are blocked."
 }
 
 func (readOnlyBash) Schema() json.RawMessage {
@@ -726,11 +716,13 @@ func (t *TaskTool) buildTaskSpec(ctx context.Context, prompt, description, profi
 	var profileTools []string
 	var profileModel, profileEffort string
 	if profile != "" {
-		def, err := ResolveProfileDefinition(t.profileLookup, profile)
-		if err != nil {
-			return ProfileExecSpec{}, err
+		def, lookupErr := ResolveProfileDefinition(t.profileLookup, profile)
+		if lookupErr != nil {
+			return ProfileExecSpec{}, lookupErr
 		}
 		spec.Worker.Profile = def.Name
+		spec.Worker.SkillOrigin = def.SkillOrigin
+		defer recordRejectedProfile(ctx, def.SkillOrigin, &err)
 		spec.Worker.Name = def.Name
 		spec.Worker.Kind = "skill"
 		spec.Worker.SystemPrompt = def.Body
@@ -809,24 +801,10 @@ func (t *TaskTool) runProfileSpec(ctx context.Context, spec ProfileExecSpec) (re
 	if t == nil {
 		return "", subagentDispatchMeta{}, fmt.Errorf("task tool is not configured")
 	}
-	// Per-child progress tracker: converts the child's reasoning/text/notice/
-	// retrying into reserved ToolProgress previews and guarantees exactly one
-	// terminal status (completed/cancelled/failed). The background job owns
-	// finish after handoff; every other exit finishes here, including
-	// validation errors and panics.
+	ctx, usage := spec.Worker.SkillOrigin.Begin(ctx, "profile", userProfileWake(ctx), true)
 	trk := newSubagentProgressTracker(ctx, subSink(ctx))
 	backgroundHandoff := false
-	defer func() {
-		if backgroundHandoff {
-			return
-		}
-		RecordSubagentUsage(ctx, trk.usageSummary())
-		if p := recover(); p != nil {
-			trk.finish(nil, fmt.Errorf("panic: %v", p))
-			panic(p)
-		}
-		trk.finish(ctx.Err(), err)
-	}()
+	defer finishProfileDispatch(ctx, trk, usage, &backgroundHandoff, &dispatchMeta, &err)
 	if !spec.Sched.RunInBackground {
 		trk.running()
 	}
@@ -1197,15 +1175,11 @@ func (t *restrictedCapabilityProxy) ResolveCall(ctx context.Context, args json.R
 	if err := t.check(args); err != nil {
 		return tool.ResolvedCall{}, err
 	}
+	ctx, action := t.searchContext(ctx, args)
 	rc, err := t.resolver.ResolveCall(ctx, args)
 	if err != nil {
 		return rc, err
 	}
-	var p struct {
-		Action string `json:"action"`
-	}
-	_ = json.Unmarshal(args, &p)
-	action := strings.ToLower(strings.TrimSpace(p.Action))
 	if rc.SkipExecute {
 		switch action {
 		case "list":
@@ -1221,15 +1195,12 @@ func (t *restrictedCapabilityProxy) Execute(ctx context.Context, args json.RawMe
 	if err := t.check(args); err != nil {
 		return "", err
 	}
+	ctx, action := t.searchContext(ctx, args)
 	out, err := t.Tool.Execute(ctx, args)
 	if err != nil {
 		return out, err
 	}
-	var p struct {
-		Action string `json:"action"`
-	}
-	_ = json.Unmarshal(args, &p)
-	switch strings.ToLower(strings.TrimSpace(p.Action)) {
+	switch action {
 	case "list":
 		return filterCapabilityListResult(out, t.servers), nil
 	case "search":

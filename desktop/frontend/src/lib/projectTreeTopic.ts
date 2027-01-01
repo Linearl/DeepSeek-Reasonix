@@ -4,6 +4,7 @@ import { formatTokens } from "./format";
 import { formatCalendarDate } from "./messageTimestamp";
 import type { DictKey, Translator } from "./i18n";
 import type { ProjectNode, ProjectTopicStatus } from "./types";
+import { isRemoteTopicId } from "./sessionIdentity";
 
 // tl1450: the creation tree variant retired with the layout.
 export type ProjectTreeVariant = "classic" | "workbench";
@@ -410,6 +411,7 @@ function topicMatchesActiveIdentity(node: ProjectNode, activeScope?: string, act
 }
 
 export function topicIsActive(node: ProjectNode, activeScope?: string, activeWorkspaceRoot?: string, activeTopicId?: string, activeSessionPath?: string): boolean {
+  if (isRemoteTopicId(activeTopicId) && !node.remoteSession) return false;
   if (isRuntimeSessionNode(node)) {
     return Boolean(node.sessionPath && activeSessionPath && activeSessionPath === node.sessionPath);
   }

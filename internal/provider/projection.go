@@ -23,7 +23,7 @@ func messagesNeedProjection(msgs []Message, keepExecution, keepOrigin bool) bool
 		if m.InterruptedTurn != nil || slices.ContainsFunc(m.ToolCalls, func(c ToolCall) bool { return c.Recovery != nil }) {
 			return true
 		}
-		if m.ReadPause != nil || m.ReadCompletion != nil || len(m.ToolDiagnostic) > 0 {
+		if m.ReadPause != nil || m.ReadCompletion != nil || len(m.ToolDiagnostic) > 0 || (!keepExecution && m.HeartbeatReceipt != nil) {
 			return true
 		}
 		if slices.ContainsFunc(m.ServerSearch, func(s ServerSearchCall) bool { return s.SourcesStatus != "" }) || len(m.ProtocolRecovery) > 0 || (!keepExecution && slices.ContainsFunc(m.ToolCalls, func(c ToolCall) bool { return len(c.WriteIntents) > 0 })) || m.LocalOnly || (!keepOrigin && m.Origin != "") || m.RawContent != "" || m.ProviderContent != "" || m.DecisionReceipt != nil || len(m.DecisionReceipts) > 0 || m.VisionSummary != nil || m.MCPApp != nil || len(m.ReadResult) > 0 || ((m.ToolExecution != nil || m.ToolRunState != "") && !keepExecution) {
@@ -72,6 +72,7 @@ func projectMessages(msgs []Message, keepExecution, keepOrigin bool) []Message {
 		if !keepExecution {
 			// Local shell metadata must never enter provider request bytes.
 			candidate.ToolExecution = nil
+			candidate.HeartbeatReceipt = nil
 			candidate.ToolRunState = ""
 			if slices.ContainsFunc(candidate.ToolCalls, func(c ToolCall) bool { return len(c.WriteIntents) > 0 || c.Recovery != nil }) {
 				candidate.ToolCalls = append([]ToolCall(nil), candidate.ToolCalls...)

@@ -539,72 +539,17 @@ func (a *approvalManager) resolveToolAfter(id, tool string, persist func(pending
 	return a.resolveAfter(id, persist)
 }
 
-// registerAsk allocates an ask ID, records the pending question batch, and
-// returns the reply channel. The ask starts queued: registering before the
-// prompt lock is what makes a question waiting behind another prompt visible
-// at all, instead of existing only inside a blocked goroutine.
-func (a *approvalManager) registerAsk(questions []event.AskQuestion) (string, chan []event.AskAnswer) {
+// Register the cancellation signal and the applicable timer channels together.
+// The batch is visible while queued but cannot be replayed until first emission.
+func (a *approvalManager) registerAsk(p pendingAsk) (string, chan []event.AskAnswer) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.nextID++
 	id := strconv.Itoa(a.nextID)
-	reply := make(chan []event.AskAnswer, 1)
-	a.asks[id] = pendingAsk{questions: questions, reply: reply, queued: true, reattach: make(chan struct{}, 1)}
-	return id, reply
-}
-
-// registerAskInteractive is registerAsk plus the task-806 interaction channel,
-// the task-844 activity channel, and the task-849 takeover channel: a
-// reversible ask under autopilot arms the interaction-aware timer, so its
-// pending record carries the channel the panel signals on when the user starts
-// choosing or typing (要素①, one-shot stop), the channel it signals on while
-// the pointer merely moves over the panel (task 844 hover, repeatable window
-// reset), and the channel the takeover button toggles (task 849, park/resume
-// the timer outright). Attended asks keep the plain registration verbatim; the
-// autopilot high-risk tier registers via registerAskTakeover (tl1408), which
-// deliberately leaves interact/activity nil.
-func (a *approvalManager) registerAskInteractive(questions []event.AskQuestion) (string, chan []event.AskAnswer, chan struct{}, chan struct{}, chan bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.nextID++
-	id := strconv.Itoa(a.nextID)
-	reply := make(chan []event.AskAnswer, 1)
-	interact := make(chan struct{})
-	activity := make(chan struct{}, 1)
-	takeover := make(chan bool, 1)
-	a.asks[id] = pendingAsk{questions: questions, reply: reply, queued: true, interact: interact, activity: activity, takeover: takeover, reattach: make(chan struct{}, 1), timer: new(askTimerWatch)}
-	return id, reply, interact, activity, takeover
-}
-
-// registerAskTakeover is the tl1408 high-risk registration: the plain ask
-// record plus ONLY the task-849 takeover channel. The autopilot high-risk tier
-// arms the autopilot wait (109 B4 / 477), and the panel's takeover button must
-// be able to park that wait — before tl1408 this tier kept the plain
-// registration, so p.takeover was nil, the toggle answered false and the
-// button rolled back while the window expired under the user's hands.
-// interact/activity deliberately stay nil: unlike the reversible tier, a
-// selection or a hover must NOT stop or reset the high-risk window — only the
-// explicit takeover button may suspend the safety valve, and the valve stays
-// real whenever nobody has taken over (notifyAskInteraction /
-// notifyAskActivity answer false for these asks, as before).
-func (a *approvalManager) registerAskTakeover(questions []event.AskQuestion) (string, chan []event.AskAnswer, chan bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.nextID++
-	id := strconv.Itoa(a.nextID)
-	reply := make(chan []event.AskAnswer, 1)
-	takeover := make(chan bool, 1)
-	a.asks[id] = pendingAsk{questions: questions, reply: reply, queued: true, takeover: takeover, reattach: make(chan struct{}, 1), timer: new(askTimerWatch)}
-	return id, reply, takeover
-}
-
-// The wait loop and readers share one request-local timer view. Attended
-// asks only have a reattach signal and unregistered requests have neither.
-func (a *approvalManager) askWaitSignals(id string) (<-chan struct{}, *askTimerWatch) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	p := a.asks[id]
-	return p.reattach, p.timer
+	p.reply = make(chan []event.AskAnswer, 1)
+	p.queued = true
+	a.asks[id] = p
+	return id, p.reply
 }
 
 // notifyAskReattached delivers the 任务178 session-reopen signal to a pending
@@ -716,6 +661,9 @@ func (a *approvalManager) queuedAsks() int {
 // cancelAsk drops a pending ask (timeout/abort path).
 func (a *approvalManager) cancelAsk(id string) {
 	a.mu.Lock()
+	if cancel := a.asks[id].cancel; cancel != nil {
+		cancel()
+	}
 	delete(a.asks, id)
 	a.cancelAskResolutionLocked(id)
 	a.mu.Unlock()
@@ -727,6 +675,10 @@ func (a *approvalManager) resolveAskAfter(id string, persist func(pendingAsk) er
 	if !ok {
 		a.mu.Unlock()
 		return pendingAsk{}, false, nil
+	}
+	if p.expired() {
+		a.mu.Unlock()
+		return pendingAsk{}, false, ErrPromptNotPending
 	}
 	if inFlight := a.askResolutions[id]; inFlight != nil {
 		a.mu.Unlock()
@@ -772,12 +724,17 @@ func (a *approvalManager) cancelAskResolutionLocked(id string) {
 	}
 }
 
-// clearAll drops every in-flight prompt without signaling — the cancel path,
-// where blocked waiters unblock via their cancelled context instead.
+// clearAll drops in-flight prompts and cancels any request-local ask waits.
+// Other waiters observe the foreground turn's cancellation.
 func (a *approvalManager) clearAll() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	clear(a.approvals)
+	for _, p := range a.asks {
+		if p.cancel != nil {
+			p.cancel()
+		}
+	}
 	clear(a.asks)
 	clear(a.mcpInteractions.pending)
 	for id := range a.approvalResolutions {
@@ -866,7 +823,7 @@ func (a *approvalManager) snapshotPrompts() ([]event.Approval, []event.Ask) {
 	for id, p := range a.asks {
 		// A queued ask has never been shown; replaying it would put a question
 		// on screen ahead of the prompt it is waiting behind.
-		if p.queued {
+		if p.queued || p.expired() {
 			continue
 		}
 		asks = append(asks, event.Ask{ID: id, Questions: p.questions})

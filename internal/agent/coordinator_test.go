@@ -612,6 +612,7 @@ func TestCoordinatorPlannerUsesReadOnlyResearchTools(t *testing.T) {
 
 	parentReg := tool.NewRegistry()
 	parentReg.Add(coordinatorTestTool{name: "read_file", readOnly: true, output: "Rule: keep changes narrow."})
+	parentReg.Add(coordinatorTestTool{name: "bash", readOnly: false})
 	parentReg.Add(coordinatorTestTool{name: "write_file", readOnly: false})
 	parentReg.Add(coordinatorTestTool{name: "todo_write", readOnly: true})
 
@@ -627,10 +628,10 @@ func TestCoordinatorPlannerUsesReadOnlyResearchTools(t *testing.T) {
 		t.Fatalf("planner made %d provider request(s), want a tool round and a final plan", len(planner.requests))
 	}
 	tools := toolSchemaNames(planner.requests[0].Tools)
-	if !contains(tools, "read_file") {
-		t.Fatalf("planner tools = %v, want read_file", tools)
+	if !contains(tools, "read_file") || !contains(tools, "submit_plan") {
+		t.Fatalf("planner tools = %v, want read_file and submit_plan", tools)
 	}
-	for _, forbidden := range []string{"write_file", "todo_write"} {
+	for _, forbidden := range []string{"bash", "write_file", "todo_write"} {
 		if contains(tools, forbidden) {
 			t.Fatalf("planner tools = %v, must not include %s", tools, forbidden)
 		}

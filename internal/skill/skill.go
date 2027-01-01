@@ -234,14 +234,10 @@ type Store struct {
 	runtimeProfile   string
 	requiresReady    func([]string) []string
 	toolBindings     func(Skill) []tool.MCPBinding
+	usage            *usageJournal
 
-	// cache memoizes parseSkill per file path (task 919: discovery runs on
-	// every List/SlashList/Read, and the capability catalog rebuilds List per
-	// request — a warm scan of a 217-skill tree costs ~370ms of pure repeated
-	// reads). A hit requires every recorded filesystem fact to still match, so
-	// fresh installs, hand edits and store mutations stay visible; the cache
-	// removes repeated content reads, never freshness. Shared via Options for
-	// stores built over the same roots in one build.
+	// Shared across stores in one build. Revalidate filesystem facts on each
+	// discovery so parse reuse never masks installs, edits or removals.
 	cache *ParseCache
 }
 
@@ -719,9 +715,9 @@ func (s *Store) discoveredSkills() []Skill {
 	return out
 }
 
-func (s *Store) enabledSkills() []Skill {
+func enabledSkills(skills []Skill) []Skill {
 	byName := map[string]Skill{}
-	for _, sk := range s.discoveredSkills() {
+	for _, sk := range skills {
 		if _, dup := byName[sk.Name]; !dup {
 			byName[sk.Name] = sk
 		}
@@ -738,7 +734,11 @@ func (s *Store) enabledSkills() []Skill {
 // (first/highest-priority root wins) and sorted for a cache-stable index.
 // Role-setting profiles do not filter this surface.
 func (s *Store) List() []Skill {
-	return s.enabledSkills()
+	discovered := s.discoveredSkills()
+	if s != nil && s.usage != nil {
+		s.usage.observe(discovered)
+	}
+	return enabledSkills(discovered)
 }
 
 // SlashList returns the visible user-facing skill directory. Plugin skills are
@@ -814,7 +814,7 @@ func (s *Store) Read(name string) (Skill, bool) {
 	if s.disabledName(name) {
 		return Skill{}, false
 	}
-	for _, sk := range s.enabledSkills() {
+	for _, sk := range enabledSkills(s.discoveredSkills()) {
 		if sk.Name == name {
 			return sk, true
 		}

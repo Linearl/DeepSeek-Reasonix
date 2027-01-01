@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -244,11 +245,11 @@ func TestGenerateImageMinimaxEndToEnd(t *testing.T) {
 	if !strings.Contains(text, "generated-image: .reasonix/attachments/generated-test.png") {
 		t.Errorf("text %q missing the generated-image line", text)
 	}
-	if !strings.Contains(text, "minimax-image (MiniMax-H3-Image") {
+	if !strings.Contains(text, "minimax-image (MiniMax-H3-Image, 1024x1024)") {
 		t.Errorf("text %q missing the connection header", text)
 	}
-	if len(images) != 1 || !strings.HasPrefix(images[0], "data:image/png;base64,") {
-		t.Errorf("images = %v, want one png data URL", images)
+	if len(images) != 0 || strings.Contains(text, generateImageTinyPNG) || !strings.Contains(text, "view_image <path>") {
+		t.Errorf("want a text-only receipt with a view_image hint, got %d images and %q", len(images), text)
 	}
 	if len(savedRaw) == 0 || savedMime != "image/png" {
 		t.Errorf("saved mime=%q raw=%d bytes", savedMime, len(savedRaw))
@@ -258,9 +259,6 @@ func TestGenerateImageMinimaxEndToEnd(t *testing.T) {
 // A2-shape happy path: OpenAI sync API with b64_json, through a relay-style
 // base_url that already carries /v1.
 func TestGenerateImageOpenAIEndToEnd(t *testing.T) {
-	cfg := generateImageTestConfig(func(string, []byte) (string, error) {
-		return ".reasonix/attachments/generated-test.png", nil
-	})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/images/generations" || r.Method != http.MethodPost {
 			t.Errorf("unexpected request %s %s", r.Method, r.URL)
@@ -273,7 +271,7 @@ func TestGenerateImageOpenAIEndToEnd(t *testing.T) {
 			Size  string `json:"size"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		if body.Model != "gpt-image-2" || body.N != 2 || body.Size != "1024x1024" {
+		if body.Model != "gpt-image-2" || body.N != 2 || body.Size != "1024x1536" {
 			t.Errorf("request body = %+v", body)
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{
@@ -282,14 +280,39 @@ func TestGenerateImageOpenAIEndToEnd(t *testing.T) {
 		}})
 	}))
 	defer srv.Close()
-	cfg.Providers = []config.ProviderEntry{{Name: "openai-image", BaseURL: srv.URL + "/v1", Model: "gpt-image-2", APIKeyEnv: "OPENAI_IMAGE_KEY", ModelOverrides: imageOutOverride("gpt-image-2")}}
-	gi := NewGenerateImageTool(cfg).(tool.ImageTool)
-	text, _, err := gi.ExecuteWithImages(context.Background(), argsJSON(t, map[string]any{"prompt": "a cat", "n": 2}))
-	if err != nil {
-		t.Fatalf("ExecuteWithImages: %v", err)
-	}
-	if got := strings.Count(text, "generated-image: "); got != 2 {
-		t.Errorf("text lists %d generated-image lines, want 2: %q", got, text)
+	for _, failed := range []int{0, 1, 2} {
+		t.Run(fmt.Sprintf("%d_save_failures", failed), func(t *testing.T) {
+			attempts := 0
+			cfg := generateImageTestConfig(func(string, []byte) (string, error) {
+				attempts++
+				if attempts <= failed {
+					return "", fmt.Errorf("save failed")
+				}
+				return fmt.Sprintf(".reasonix/attachments/generated-%d.png", attempts), nil
+			})
+			cfg.Providers = []config.ProviderEntry{{Name: "openai-image", BaseURL: srv.URL + "/v1", Model: "gpt-image-2", APIKeyEnv: "OPENAI_IMAGE_KEY", ModelOverrides: imageOutOverride("gpt-image-2")}}
+			gi := NewGenerateImageTool(cfg).(tool.ImageTool)
+			text, images, err := gi.ExecuteWithImages(context.Background(), argsJSON(t, map[string]any{"prompt": "a cat", "n": 2, "size": "1024x1536"}))
+			if attempts != 2 || len(images) != 0 || strings.Contains(text, generateImageTinyPNG) {
+				t.Fatalf("save attempts=%d, model images=%d, receipt=%q", attempts, len(images), text)
+			}
+			if failed == 2 {
+				if err == nil || text != "" {
+					t.Fatalf("all saves failed: text=%q err=%v", text, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := fmt.Sprintf("Generated %d image(s) via openai-image (gpt-image-2, 1024x1536):\n", 2-failed)
+			for i := failed + 1; i <= 2; i++ {
+				want += fmt.Sprintf("generated-image: .reasonix/attachments/generated-%d.png\n", i)
+			}
+			if text != want+"缩略图已渲染给用户；如需检查画面请 view_image <path>" {
+				t.Errorf("unexpected generation receipt: %q", text)
+			}
+		})
 	}
 }
 

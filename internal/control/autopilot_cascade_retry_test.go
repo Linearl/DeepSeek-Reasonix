@@ -42,10 +42,10 @@ func TestReviewUnattendedApprovalCascadesToSourceBeforeTierRefusal(t *testing.T)
 			if len(q) != 1 || q[0].Prompt == "" {
 				t.Fatalf("the source must receive the rendered approval question, got %+v", q)
 			}
-			return []event.AskAnswer{{Selected: []string{"Allow"}}}, nil
+			return []event.AskAnswer{{QuestionID: q[0].ID, Selected: []string{"Allow"}}}, nil
 		}),
 	}
-	reply, decided2 := c.reviewUnattendedApproval(context.Background(),
+	reply, decided2 := c.reviewUnattendedApproval(delegatedApprovalContext(context.Background(), c, "sc_parent"),
 		"write_file", "src/config.go", "apply the agreed rename", json.RawMessage(`{"path":"src/config.go"}`))
 	if !decided2 || !reply.allow {
 		t.Fatalf("a fresh cascade hit must let the task source allow: decided=%v allow=%v", decided2, reply.allow)
@@ -67,7 +67,7 @@ func TestReviewUnattendedApprovalCascadeMissFallsBackToTiers(t *testing.T) {
 		approvalTier:      ApprovalTierHuman,
 		onCascadeDelegate: stubDelegate(func([]event.AskQuestion) ([]event.AskAnswer, error) { return nil, errors.New("source unavailable") }),
 	}
-	reply, decided := c.reviewUnattendedApproval(context.Background(),
+	reply, decided := c.reviewUnattendedApproval(delegatedApprovalContext(context.Background(), c, "sc_parent"),
 		"write_file", "src/config.go", "apply the agreed rename", json.RawMessage(`{"path":"src/config.go"}`))
 	if !decided || reply.allow {
 		t.Fatalf("a cascade miss must fall back to the original tier logic (human refuses): decided=%v allow=%v", decided, reply.allow)
@@ -91,6 +91,7 @@ func TestReviewUnattendedApprovalCascadeMissFallsBackToTiers(t *testing.T) {
 }
 
 func TestReviewUnattendedApprovalHighRiskNeverCascades(t *testing.T) {
+	enableCascadeApproval(t)
 	sink := &noticeSink{}
 	asked := false
 	c := &Controller{
@@ -98,7 +99,7 @@ func TestReviewUnattendedApprovalHighRiskNeverCascades(t *testing.T) {
 		approvalTier:      ApprovalTierHuman,
 		onCascadeDelegate: stubDelegate(func([]event.AskQuestion) ([]event.AskAnswer, error) { asked = true; return nil, nil }),
 	}
-	reply, decided := c.reviewUnattendedApproval(context.Background(),
+	reply, decided := c.reviewUnattendedApproval(delegatedApprovalContext(context.Background(), c, "sc_parent"),
 		"bash", "force push", "force push to origin main", json.RawMessage(`{"command":"git push --force origin main"}`))
 	if !decided || reply.allow {
 		t.Fatalf("high-risk asks stay refused: decided=%v allow=%v", decided, reply.allow)

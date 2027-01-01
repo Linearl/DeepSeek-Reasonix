@@ -22,7 +22,6 @@ import type { Item } from "../lib/useController";
 import { cacheHitRateTone, contextWindowStatus, contextReadoutSourceResolved, contextReadoutSourceKey, formatCacheHitRate, compactionWindowOverride, resolveContextDisplayMetrics } from "../lib/contextPanelUtils";
 import { resolveSessionGroupTitle, sessionRecoveryDisplay, type SessionPanelIdentity, type SessionRecoveryStatus } from "../lib/sessionInfoPanel";
 import { normalizeRecoveryLineageView } from "../lib/sessionRecoveryVersions";
-// tl1500: 会话指标卡折叠偏好（纯前端、localStorage 单键、默认展开）。
 import { setSessionMetricsCollapsed, useSessionMetricsCollapsed } from "../lib/sessionMetricsFold";
 import { SourceMetric } from "./ContextSourceMetric";
 export { contextSessionCache } from "../lib/contextSessionCache";
@@ -468,9 +467,7 @@ export const ContextPanel = memo(function ContextPanel({
   const { locale, t } = useI18n();
   const [info, setInfo] = useState<ContextPanelInfo | null>(null);
   const [analysisView, setAnalysisView] = useState<UsageAnalysisView>("source");
-  // tl1500: 会话指标卡折叠——默认展开（不改默认体验），状态持久化在
-  // lib/sessionMetricsFold.ts（localStorage 单键）。收起只摘卡片本体，
-  // 上方数据链（refresh/usage 流）照常。
+  // Folding only changes the presentation. Keep the same refresh and cost paths.
   const sessionMetricsPanelId = useId();
   const sessionMetricsCollapsed = useSessionMetricsCollapsed();
   const refreshSeq = useRef(0);
@@ -579,8 +576,8 @@ export const ContextPanel = memo(function ContextPanel({
     rawUsagePct,
     displayUsagePct: usagePct,
     tokensUntilCompact,
-    readoutUnknown,
   } = contextMetrics;
+  const readoutUnknown = contextMetrics.readoutUnknown || windowTokens <= 0;
   const observedPrompt = info?.contextBudget?.observedPrompt ?? context?.contextBudget?.observedPrompt ?? context?.maintenance?.contextBudget?.observedPrompt ?? 0;
   const readoutSource = contextReadoutSourceResolved(context?.maintenance?.readoutMeasured, observedPrompt);
   const readoutSourceLabel = t(contextReadoutSourceKey(readoutSource));
@@ -665,7 +662,7 @@ export const ContextPanel = memo(function ContextPanel({
         ? t("context.windowStatusCompactingTitle", { done: compactionOverride.done ?? 0, total: compactionOverride.total ?? 0 })
         : t("context.windowStatusCompactingTitleUnknown")
       : undefined
-    : t(windowStatusTitleKey(windowStatus.key));
+    : readoutUnknown ? undefined : t(windowStatusTitleKey(windowStatus.key));
   const sessionEstimated = context?.estimated === true;
   const markEstimated = (value: string, estimated: boolean) => estimated && value !== "-" ? `≈${value}` : value;
   // tl1922 (Cost-A): unified session cost projection via lib/costReadout.ts so
@@ -687,7 +684,7 @@ export const ContextPanel = memo(function ContextPanel({
   // 各说各话（20261117 现场）。
   // tl2181（破坏即红①显示面）：noReading 时容量卡显「未知」，不渲染 0%
   // /距压缩 0——「无读数」与「占用 0%」是两个语义（20261211 现场）。
-  const usedLabel = readoutUnknown ? "–" : formatTokens(displayUsedTokens);
+  const usedLabel = readoutUnknown ? "–" : displayUsedTokens === 0 ? "0" : formatTokens(displayUsedTokens);
   const windowLabel = readoutUnknown ? "–" : formatTokens(windowTokens);
   const compactRemainingLabel = readoutUnknown
     ? "–"
@@ -697,8 +694,12 @@ export const ContextPanel = memo(function ContextPanel({
   // 任务834: pin 位置与防重叠判定收敛进 capacityPinLayout——已用读数贴近
   // 压缩阈值时阈值 pin 的文字标签让位（竖线 marker 仍在），已用百分比不遮。
   const pinLayout = capacityPinLayout(usagePct, compactPct);
-  const usageSummary = t("context.windowUsageSummary", { used: usedLabel, window: windowLabel, pct: rawUsagePct });
+  const usageSummary = readoutUnknown ? t("context.readoutUnknown") : t("context.windowUsageSummary", { used: usedLabel, window: windowLabel, pct: rawUsagePct });
   const compactSummary = t("context.windowCompactRemaining", { used: usedLabel, window: windowLabel, tokens: compactRemainingLabel, pct: compactPct });
+  const capacitySummary = readoutUnknown
+    ? compactionOverride ? `${capacityStatusLabel}. ${usageSummary}` : usageSummary
+    : `${capacityStatusLabel}. ${usageSummary}. ${compactSummary}`;
+  const foldLabel = `${t(sessionMetricsCollapsed ? "common.expand" : "common.collapse")} · ${t("context.sessionMetrics")}`;
   const activeAnalysisView: UsageAnalysisView = showSourceUsageRows ? analysisView : "type";
   const tokenTypeRows = [
     { key: "prompt", label: t("context.prompt"), value: breakdown.promptTokens },
@@ -719,21 +720,21 @@ export const ContextPanel = memo(function ContextPanel({
     const costLabel = resolveSourceCostReadout({ cost: row.cost, currency: row.currency, costQuote: row.costQuote }, t, locale).text;
     return (
       <div className="context-panel__source-row" key={row.source}>
-        <div className="context-panel__source-head">
-          <span>
-            <i className={`context-panel__source-dot context-panel__source-tone--${sourceTone(row.source)}`} aria-hidden="true" />
-            {sourceLabel(row.label, t)}
-          </span>
-          <em>{t("context.sourceRequests", { count: row.requests })}</em>
-        </div>
-        <div className="context-panel__source-summary">
-          <SourceMetric label={t("context.total")} value={totalMetric.display} title={totalMetric.exact} metricValue locale={numberLocale(locale)} />
-          <SourceMetric label={t("context.sourceCacheRate")} value={cacheRate} />
-          <SourceMetric label={t("context.sourceCost")} value={costLabel} metricValue locale={numberLocale(locale)} />
-        </div>
         <details className="context-panel__source-details">
-          <summary>{t("context.sourceDetails")}</summary>
+          <summary className="context-panel__source-head">
+            <span>
+              <i className={`context-panel__source-dot context-panel__source-tone--${sourceTone(row.source)}`} aria-hidden="true" />
+              {sourceLabel(row.label, t)}
+            </span>
+            <em>{t("context.sourceRequests", { count: row.requests })}</em>
+            <ChevronDown size={14} aria-hidden="true" />
+          </summary>
           <div className="context-panel__source-details-body">
+            <div className="context-panel__source-summary">
+              <SourceMetric label={t("context.total")} value={totalMetric.display} title={totalMetric.exact} metricValue locale={numberLocale(locale)} />
+              <SourceMetric label={t("context.sourceCacheRate")} value={cacheRate} />
+              <SourceMetric label={t("context.sourceCost")} value={costLabel} metricValue locale={numberLocale(locale)} />
+            </div>
             <SourceSplitBar
               label={`${t("context.sourceInput")}/${t("context.sourceOutput")}`}
               segments={[
@@ -777,9 +778,11 @@ export const ContextPanel = memo(function ContextPanel({
                   <span className="context-panel__capacity-status" title={capacityStatusTitle}>{capacityStatusLabel}</span>
                   {/* 任务1025: 读数来源标记——「实测」=上次响应已校准；「估算」=
                       新会话首轮/切 provider 首轮。窗口环与分段条同一权威值口径。 */}
-                  <span className="context-panel__readout-source" title={readoutSourceTitle}>
-                    {readoutSourceLabel}
-                  </span>
+                  {!readoutUnknown && (
+                    <span className="context-panel__readout-source" title={readoutSourceTitle}>
+                      {readoutSourceLabel}
+                    </span>
+                  )}
                   {projectionStale && (
                     <span className="context-panel__projection-stale" title={projectionStaleTitle}>
                       {t("context.projectionInvalid")}
@@ -799,22 +802,26 @@ export const ContextPanel = memo(function ContextPanel({
                     补 title 让被省略的完整读数悬停可见（与 aria 摘要同源）。 */}
                 <strong title={usageSummary}>{usedLabel}/{windowLabel}</strong>
               </div>
-              <div className="context-panel__usage-progress context-panel__capacity-meter" aria-label={`${capacityStatusLabel}. ${usageSummary}. ${compactSummary}`}>
+              <div className="context-panel__usage-progress context-panel__capacity-meter" role="img" aria-label={capacitySummary}>
                 <div className="context-panel__capacity-scale" aria-hidden="true">
-                  <span className="context-panel__capacity-pin context-panel__capacity-pin--used" style={{ left: `${pinLayout.usagePct}%` }}>{readoutUnknown ? t("context.readoutUnknown") : `${rawUsagePct}%`}</span>
-                  {pinLayout.compactLabelVisible && (
+                  {!readoutUnknown && (
+                    <span className="context-panel__capacity-pin context-panel__capacity-pin--used" style={{ left: `${pinLayout.usagePct}%` }}>{rawUsagePct}%</span>
+                  )}
+                  {!readoutUnknown && pinLayout.compactLabelVisible && (
                     <span className="context-panel__capacity-pin context-panel__capacity-pin--compact" style={{ left: `${pinLayout.compactPct}%` }} title={compactLineTitle}>{compactPct}%</span>
                   )}
                 </div>
                 <div className="context-panel__progress-track" aria-hidden="true">
-                  <span className="context-panel__progress-fill" style={{ width: `${usagePct}%` }} />
+                  <span className="context-panel__progress-fill" style={{ width: `${readoutUnknown ? 0 : usagePct}%` }} />
                   <span className="context-panel__compact-marker" style={{ left: `${compactMarkerPct}%` }} title={compactLineTitle} />
                 </div>
               </div>
               <div className="context-panel__capacity-foot">
                 <span>{t("context.windowUsedLabel")}</span>
                 <span className="context-panel__capacity-remaining">
-                  <span>{t("context.windowCompactDistance")}</span>
+                  <span>{readoutUnknown || pinLayout.compactLabelVisible
+                    ? t("context.windowCompactHeadroom")
+                    : t("context.windowCompactAt", { pct: compactPct })}</span>
                   <strong>{compactRemainingLabel}</strong>
                 </span>
               </div>
@@ -831,35 +838,26 @@ export const ContextPanel = memo(function ContextPanel({
               CURRENT model resolves to the opencode-go family), mirroring the
               PlanUsageCard's task-666 provider condition. */}
           <OpenCodeGoUsageSidebarCard tabId={tabId} />
-          <Suspense fallback={null}>
-            <McpListLayers items={items} t={t} />
-          </Suspense>
           <section className="context-panel__section context-panel__session-section">
             <SectionHeading title={t("context.sessionMetrics")}>
-              {/* tl1500: 最小折叠头——概览页其他卡没有折叠先例，形态对齐
-                  StatusBarItemsEditor / 声音编辑器的 aria-expanded + chevron
-                  范式；文案复用 common.expand/common.collapse。 */}
               <button
                 type="button"
                 className="context-panel__fold"
                 aria-expanded={!sessionMetricsCollapsed}
                 aria-controls={sessionMetricsPanelId}
-                aria-label={t(sessionMetricsCollapsed ? "common.expand" : "common.collapse")}
-                title={t(sessionMetricsCollapsed ? "common.expand" : "common.collapse")}
+                aria-label={foldLabel}
+                title={foldLabel}
                 onClick={() => setSessionMetricsCollapsed(!sessionMetricsCollapsed)}
               >
                 {sessionMetricsCollapsed ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronUp size={14} aria-hidden="true" />}
               </button>
             </SectionHeading>
-            {!sessionMetricsCollapsed && (
-            <div className="context-panel__session-metrics" id={sessionMetricsPanelId}>
-              {/* tl2344: 前四项两两配对装进可换行 pair——同一对容不下才整项
-                  换行（内容与宽度共同决定布局，非固定单/双列，断点见 styles
-                  summary-pair 段）；累计 tokens/分组/恢复保持原顺序作为 rows
-                  直接子通栏，不挤占前两对的空位。 */}
+            <div id={sessionMetricsPanelId} className={sessionMetricsCollapsed ? "context-panel__session-summary" : "context-panel__session-metrics"}>
               <div className="context-panel__summary-rows">
-                <div className="context-panel__summary-pair">
-                  <MiniStat label={t("status.cacheAvgLabel")} value={formatCacheHitRate(sessionCacheHit, sessionCacheMiss)} tone={cacheHitTone(sessionCacheHit, sessionCacheMiss)} />
+                <div className={sessionMetricsCollapsed ? "context-panel__cost-row" : "context-panel__summary-pair"}>
+                  {!sessionMetricsCollapsed && (
+                    <MiniStat label={t("status.cacheAvgLabel")} value={formatCacheHitRate(sessionCacheHit, sessionCacheMiss)} tone={cacheHitTone(sessionCacheHit, sessionCacheMiss)} />
+                  )}
                   {/* tl1557: 会话费用项交互态——hover 选中效果+费用明细悬停卡片+
                       右键重置（确认弹窗）。tabId 缺失（remote 面）时退化为纯展示，
                       与原 MiniStat 形态一致。 */}
@@ -879,16 +877,19 @@ export const ContextPanel = memo(function ContextPanel({
                     }}
                   />
                 </div>
-                <div className="context-panel__summary-pair">
-                  <MiniStat label={t("context.time")} value={fmtDuration(elapsed, t)} />
-                  <MiniStat label={t("context.requests")} value={requestCount > 0 ? String(requestCount) : "-"} />
-                </div>
-                <MiniStat label={t("context.sessionTokensShort")} value={markEstimated(totalTokensMetric.display, sessionEstimated)} title={totalTokensTitle} wide />
+                {!sessionMetricsCollapsed && (
+                  <>
+                    <div className="context-panel__summary-pair">
+                      <MiniStat label={t("context.time")} value={fmtDuration(elapsed, t)} />
+                      <MiniStat label={t("context.requests")} value={requestCount > 0 ? String(requestCount) : "-"} />
+                    </div>
+                    <MiniStat label={t("context.sessionTokensShort")} value={markEstimated(totalTokensMetric.display, sessionEstimated)} title={totalTokensTitle} wide />
+                  </>
+                )}
                 {sessionInfoState?.groupTitle && <MiniStat label={t("context.sessionGroup")} value={sessionInfoState.groupTitle} wide />}
                 {sessionInfoState?.recovery && <MiniStat label={t("recovery.badge")} value={t(sessionInfoState.recovery.labelKey)} title={sessionInfoState.recovery.role} />}
               </div>
             </div>
-            )}
           </section>
           <section className="context-panel__section context-panel__analysis">
             <SectionHeading title={t("context.usageAnalysis")}>
@@ -996,6 +997,9 @@ export const ContextPanel = memo(function ContextPanel({
               </div>
             )}
           </section>
+          <Suspense fallback={null}>
+            <McpListLayers items={items} t={t} />
+          </Suspense>
           {/* 任务 932: 概览最下方 events 文件大小卡——perf monitor 开启才渲染
               （关闭时本节点不进 DOM，概览与引入前一致）。任务 997: 升级为
               与会话指标同族的圆角卡片，两行数据（全部对话 + 当前对话）。 */}
@@ -1296,12 +1300,24 @@ function SessionCostStat({
       <div
         ref={triggerRef}
         className="context-panel__mini-stat context-panel__mini-stat--interactive"
-        aria-label={`${label}: ${value}`}
-        aria-haspopup={interactive ? "menu" : undefined}
+        role="button"
+        tabIndex={0}
+        aria-label={`${t("context.sessionCostDetailTitle")} · ${label}: ${value}`}
+        aria-haspopup="menu"
+        aria-expanded={hoverOpen}
+        onClick={() => setHoverOpen(true)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            setHoverOpen(true);
+          }
+        }}
+        onBlur={() => setHoverOpen(false)}
         onMouseEnter={onEnter}
         onMouseLeave={onLeave}
         onContextMenu={(event) => {
           event.preventDefault();
+          setHoverOpen(false);
           setMenuPoint(contextMenuPointFromEvent(event));
         }}
       >

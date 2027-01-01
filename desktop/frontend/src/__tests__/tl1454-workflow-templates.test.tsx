@@ -278,7 +278,7 @@ const failedRun: WireWorkflowRun = {
   const en = read("src/locales/en.ts");
   const zh = read("src/locales/zh.ts");
   const zhTw = read("src/locales/zh-TW.ts");
-  const keys = ["settings.workflowTemplates", "settings.workflowTemplatesHint", "settings.workflowTemplatesDepNote", "workflowPanel.templates.toggle",
+  const keys = ["settings.workflowTemplates", "settings.workflowTemplatesHint", "workflowPanel.templates.toggle",
     "workflowPanel.templates.confirm.warning", "workflowPanel.reason.timeout", "workflowPanel.reason.budget", "workflowPanel.templates.diagKind.version"];
   for (const key of keys) {
     ok(en.includes(`"${key}"`) && zh.includes(`"${key}"`) && zhTw.includes(`"${key}"`), `three dialects carry ${key}`);

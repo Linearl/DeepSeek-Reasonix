@@ -446,24 +446,25 @@ func (s Store) List() []Memory {
 	return out
 }
 
-// ListAll returns every active fact from both scopes without the legacy
-// name-based deduplication performed by List. Callers that understand scope can
-// use it to resolve project-over-global overrides without hiding either source.
+// ListAll preserves both scopes even when facts share a name.
 func (s Store) ListAll() []Memory {
-	if s.Dir == "" && s.GlobalDir == "" {
-		return nil
-	}
+	all, _ := s.listAll()
+	return all
+}
+
+// Count incomplete reads and entries outside the regular-file fingerprint.
+func (s Store) listAll() ([]Memory, int) {
 	var out []Memory
+	uncertain := 0
 	for _, dir := range s.dirs() {
-		// tl2296 path-injection barrier: session paths never contain ".." (tl1681 semantics); fail closed.
-		if strings.Contains(dir, "..") {
-			continue
-		}
-		if dir == "" {
+		if strings.Contains(dir, "..") || dir == "" {
 			continue
 		}
 		entries, err := os.ReadDir(dir)
 		if err != nil {
+			if !os.IsNotExist(err) {
+				uncertain++
+			}
 			continue
 		}
 		for _, entry := range entries {
@@ -471,6 +472,9 @@ func (s Store) ListAll() []Memory {
 				continue
 			}
 			memory, ok := loadMemory(filepath.Join(dir, entry.Name()))
+			if !ok || !entry.Type().IsRegular() {
+				uncertain++
+			}
 			if !ok {
 				continue
 			}
@@ -489,7 +493,7 @@ func (s Store) ListAll() []Memory {
 		}
 		return out[i].ID < out[j].ID
 	})
-	return out
+	return out, uncertain
 }
 
 // PinnedGuidanceBudgetChars caps the total pinned-body runes session-context
@@ -555,11 +559,7 @@ func (s Store) pinnedGuidance() []Memory {
 	return out
 }
 
-// pinnedGuidanceForProjectFrom is pinnedGuidanceForProject over a pool the
-// caller already read (tl1193: Load reads the store once and feeds every
-// consumer — standing guidance, the provider index, the recall pool — instead
-// of paying three full directory scans per boot). Filtering and ordering
-// mirror pinnedGuidance exactly so both paths stay interchangeable.
+// Use the same facts for pinned bodies, project overrides and the index.
 func (s Store) pinnedGuidanceForProjectFrom(all []Memory) []Memory {
 	guidance := make([]Memory, 0, len(all))
 	for _, m := range all {
@@ -574,19 +574,16 @@ func (s Store) pinnedGuidanceForProjectFrom(all []Memory) []Memory {
 		}
 		return guidance[i].Name < guidance[j].Name
 	})
-	return s.suppressShadowedGuidance(guidance)
+	return s.suppressShadowedGuidance(guidance, all)
 }
 
-// suppressShadowedGuidance drops pinned guidance shadowed by an equivalent
-// project fact before the stable session prefix is built. This makes the
-// documented project-over-global rule deterministic on the first turn instead
-// of depending on whether automatic recall happens to match the request.
-func (s Store) suppressShadowedGuidance(guidance []Memory) []Memory {
+// Project overrides apply even before automatic recall runs.
+func (s Store) suppressShadowedGuidance(guidance, all []Memory) []Memory {
 	if len(guidance) == 0 || s.Dir == "" {
 		return guidance
 	}
 	projectKeys := map[string]bool{}
-	for _, fact := range s.ListAll() {
+	for _, fact := range all {
 		if NormalizeFactScope(string(fact.Scope)) != FactScopeProject {
 			continue
 		}
@@ -620,11 +617,8 @@ func (s Store) suppressShadowedGuidance(guidance []Memory) []Memory {
 	return out
 }
 
-// pinnedGuidanceForProject is the self-reading variant, kept for callers that
-// hold no pool listing (write-path budget checks, management surfaces). Load
-// uses pinnedGuidanceForProjectFrom so boot pays one directory scan, not three.
 func (s Store) pinnedGuidanceForProject() []Memory {
-	return s.suppressShadowedGuidance(s.pinnedGuidance())
+	return s.pinnedGuidanceForProjectFrom(s.ListAll())
 }
 
 // ListArchived returns archived memories parsed from .archive/, newest first.
@@ -730,6 +724,9 @@ func loadMemory(path string) (Memory, bool) {
 	}
 	if m.Revision <= 0 {
 		m.Revision = 1
+	}
+	if !m.CreatedAt.IsZero() && !m.UpdatedAt.IsZero() {
+		return m, true
 	}
 	if info, err := os.Stat(path); err == nil {
 		if m.CreatedAt.IsZero() {

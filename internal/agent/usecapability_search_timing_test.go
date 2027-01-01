@@ -74,7 +74,7 @@ func TestUseCapabilitySearchTimingSynthetic(t *testing.T) {
 	proxy := NewUseCapabilityTool(context.Background(), nil, nil, reg, nil, nil, catalogFn)
 
 	started := time.Now()
-	out, resultCount, err := proxy.searchCapabilities("ll-iteration-plan", 3)
+	out, resultCount, err := proxy.searchCapabilities(t.Context(), "ll-iteration-plan", 3)
 	elapsed := time.Since(started)
 	if err != nil {
 		t.Fatalf("search: %v", err)

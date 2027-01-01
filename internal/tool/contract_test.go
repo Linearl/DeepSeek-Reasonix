@@ -2,6 +2,7 @@ package tool_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -16,18 +17,7 @@ func TestBuiltinToolContractDocumentation(t *testing.T) {
 	if len(entries) == 0 {
 		t.Fatal("no built-in tool contract entries")
 	}
-	doc, err := os.ReadFile("../../docs/TOOL_CONTRACT.md")
-	if err != nil {
-		t.Fatalf("read docs/TOOL_CONTRACT.md: %v", err)
-	}
-	text := string(doc)
 	for _, e := range entries {
-		if !strings.Contains(text, "| `"+e.Name+"` |") {
-			t.Errorf("documentation missing table row for %s", e.Name)
-		}
-		if !strings.Contains(text, "| `"+e.Name+"` | "+boolString(e.ReadOnly)+" |") {
-			t.Errorf("documentation missing read-only flag for %s", e.Name)
-		}
 		if strings.TrimSpace(e.Description) == "" {
 			t.Errorf("%s has empty description", e.Name)
 		}
@@ -38,13 +28,73 @@ func TestBuiltinToolContractDocumentation(t *testing.T) {
 			t.Errorf("%s schema is not canonical", e.Name)
 		}
 	}
+	for _, file := range []string{"TOOL_CONTRACT.md", "TOOL_CONTRACT.zh-CN.md"} {
+		t.Run(file, func(t *testing.T) {
+			doc, err := os.ReadFile("../../docs/" + file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := string(doc)
+			if diff := builtinDocDiff(text, entries); len(diff) != 0 {
+				t.Fatalf("compile-time tools (%d): %s", len(entries), strings.Join(diff, ", "))
+			}
+			entry := entries[0]
+			prefix := fmt.Sprintf("| `%s` | %t |", entry.Name, entry.ReadOnly)
+			_, rest, found := strings.Cut(text, prefix)
+			if !found {
+				t.Fatalf("missing test row %q", prefix)
+			}
+			row, _, _ := strings.Cut(rest, "\n")
+			for mutation, replacement := range map[string]string{
+				"missing":   "",
+				"duplicate": prefix + row + "\n" + prefix + row,
+				"retired":   prefix + row + "\n| `tool_recovery` | true | retired |",
+				"flag":      fmt.Sprintf("| `%s` | %t |", entry.Name, !entry.ReadOnly) + row,
+			} {
+				t.Run(mutation, func(t *testing.T) {
+					changed := strings.Replace(text, prefix+row, replacement, 1)
+					if len(builtinDocDiff(changed, entries)) == 0 {
+						t.Errorf("did not detect %s", mutation)
+					}
+				})
+			}
+		})
+	}
 }
 
-func boolString(v bool) string {
-	if v {
-		return "true"
+func builtinDocDiff(text string, entries []tool.ContractEntry) []string {
+	// Only the first table describes compile-time tools. Descriptions may contain escaped pipes.
+	table, _, _ := strings.Cut(text, "\n## ")
+	rows := make(map[string]string)
+	var diff []string
+	for line := range strings.SplitSeq(table, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "|") || strings.Contains(line, "| Read-only |") || strings.HasPrefix(line, "| ---") {
+			continue
+		}
+		fields := strings.SplitN(line, "|", 4)
+		if len(fields) != 4 || !strings.HasSuffix(line, "|") || strings.TrimSpace(strings.TrimSuffix(fields[3], "|")) == "" {
+			diff = append(diff, "invalid row "+line)
+			continue
+		}
+		name := strings.Trim(strings.TrimSpace(fields[1]), "`")
+		if _, seen := rows[name]; seen {
+			diff = append(diff, "duplicate "+name)
+		}
+		rows[name] = strings.TrimSpace(fields[2])
 	}
-	return "false"
+	for _, e := range entries {
+		if flag, ok := rows[e.Name]; !ok {
+			diff = append(diff, "missing "+e.Name)
+		} else if flag != fmt.Sprint(e.ReadOnly) {
+			diff = append(diff, fmt.Sprintf("%s read-only=%q want %t", e.Name, flag, e.ReadOnly))
+		}
+		delete(rows, e.Name)
+	}
+	for name := range rows {
+		diff = append(diff, "unexpected "+name)
+	}
+	return diff
 }
 
 // acceptsDefaultSnip lists built-in tools that deliberately take the
@@ -59,7 +109,7 @@ func boolString(v bool) string {
 var acceptsDefaultSnip = map[string]bool{
 	"claim_check":                    true, // short structured verdict JSON; generic head/tail split is fine
 	"event_wait":                     true, // boot-registered (session_collab); short structured JSON verdict
-	"generate_image":                 true, // tl2473: boot-registered; short receipt + path lines, images ride the structured channel
+	"generate_image":                 true, // short text receipt and saved paths for the tool card
 	"get_session_status":             true, // boot-registered (session_collab); short structured JSON status
 	"read_collab_status":             true, // boot-registered (session_collab); short structured JSON events
 	"screenshot":                     true, // PNG write confirmation path; generic head/tail split is fine

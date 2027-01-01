@@ -14,6 +14,7 @@ import (
 	"reasonix/internal/homemigrate"
 	"reasonix/internal/iostate"
 	"reasonix/internal/plugin"
+	"reasonix/internal/skill"
 
 	// Blank imports wire compile-time built-ins into their registries.
 	_ "reasonix/internal/provider/anthropic"
@@ -71,6 +72,7 @@ func applyHomePointerForCLI(stderr io.Writer) int {
 }
 
 func main() {
+	skill.UsageVersion = version
 	plugin.SetMCPClientVersion(version)
 	if code := applyHomePointerForCLI(os.Stderr); code != 0 {
 		os.Exit(code)
