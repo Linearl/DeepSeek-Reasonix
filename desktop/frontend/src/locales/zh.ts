@@ -1337,6 +1337,9 @@ export const zh: Record<DictKey, string> = {
   "composer.resize": "拖动调整输入区高度，双击重置",
   "composer.send": "发送",
   "composer.queueGuidance": "加入队列",
+  // tl2679 方案A：「插入当前轮」独立控件——tl2485 r2 当轮 steer 即时注入，
+  // 不进队列；与「加入队列」（真排队）语义并排。
+  "composer.steerNow": "插入当前轮",
   "composer.actionShortcut": "{action}（{combo}）",
   "composer.waitForStop": "等待停止",
   "composer.waitForConfirmation": "等待确认",
@@ -1345,7 +1348,6 @@ export const zh: Record<DictKey, string> = {
   "composer.previousInterrupted": "上一轮已中断。请核对结果，再手动发送新消息。",
   "composer.receiptUnavailable": "发送结果未确认，当前无法查回执。草稿已保留。",
   "composer.receiptOnly": "仅查询上一条消息的回执，不会重新发送。",
-  "composer.steer": "追加到当前任务（Enter）",
   "composer.steerPlaceholder": "正在运行——输入补充指示，{combo} 加入队列",
   // 任务1015：五态 queued_followup 与长工具链可见性。
   "composer.queuedStrip": "消息已排队，本轮结束后自动发出",

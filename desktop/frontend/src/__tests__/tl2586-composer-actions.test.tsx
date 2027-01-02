@@ -287,25 +287,34 @@ test("receipt lookup uses the captured request only, even on double click or hel
   assert.deepEqual(events, ["post:session-a", "lookup:session-a:true", "sent"]);
 });
 
-test("the same draft queues once per turn with a single receipt bubble", async t => {
+test("the same draft queues once per turn; tl2679 lands rows on the shelf instead of a receipt bubble", async t => {
   let turn = "A";
   const events: string[] = [];
+  let queued = 0;
   const view = await mount(t, {
     running: true, turnId: turn, onQueueGuidanceBubble: (_, id) => { events.push(`bubble:${id}`); },
   }, {
     ListTabs: async () => [{ id: "tab-a", turnId: turn }],
-    EnqueueInboxSteer: async () => { events.push("unbound"); },
-    EnqueueInboxSteerForTurn: async (tab: string, id: string, text: string) => {
-      events.push(`queue:${tab}:${id}:${text}`);
-      return { itemId: id };
+    EnqueueInboxFollowup: async () => {
+      queued += 1;
+      events.push(`queue:${queued}`);
+      return { itemId: `item-${queued}` };
     },
+    EnqueueInboxSteer: async () => { events.push("unbound"); return { itemId: "unbound" }; },
+    EnqueueInboxSteerForTurn: async () => { events.push("unbound-turn"); return { itemId: "unbound-turn" }; },
   });
   for (turn of ["A", "A", "B"]) {
     await view.rerender({ turnId: turn });
     await type("same");
     await submitDraft();
   }
-  assert.deepEqual(events, ["queue:tab-a:A:same", "bubble:A", "queue:tab-a:B:same", "bubble:B"]);
+  // tl2679 方案A（用户 20270102 17:35 拍板）：busy「加入队列」= durable
+  // followup 真排队——零 steer 递交、零 receipt bubble（气泡面只留给「插入
+  // 当前轮」与行级 steer）；同轮同文短窗去重恰好入队一次（「每轮一次」由
+  // stopKey 随轮变承载 fp），换轮同文按新一轮再入队一次。
+  assert.deepEqual(events.filter(e => e.startsWith("queue:")), ["queue:1", "queue:2"], "queues once per turn");
+  assert.deepEqual(events.filter(e => e.startsWith("bubble:")), [], "no receipt bubble on queue rows (tl2679: rows stay on the shelf)");
+  assert.deepEqual(events.filter(e => e.startsWith("unbound")), [], "never steers the active turn");
 });
 
 test("a missing lookup binding cannot turn an uncertain post into a retry", async t => {

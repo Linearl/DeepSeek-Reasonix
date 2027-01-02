@@ -284,13 +284,14 @@ async function main() {
     dom.window.close();
   }
 
-  // S4：运行中入队（durable follow-up 与 steer 两链）——回执后清空，
-  // 队列气泡恰一次（一份事实源），不重复入队。
+  // S4：运行中入队（tl2679 方案A=durable follow-up 真排队）——回执后清空，
+  // 入队恰一次；条目留在 shelf（不再折 transcript 气泡）。
   {
     const dom = installDom();
+    let followups = 0;
     installBridgeApp({
       ListTabs: async () => [{ id: "tab-a", turnId: "turn-s4" }],
-      EnqueueInboxFollowup: async () => ({ itemId: "item-s4" }),
+      EnqueueInboxFollowup: async () => { followups += 1; return { itemId: "item-s4" }; },
       InboxSnapshot: async () => ({ revision: 0, paused: false, recovered: false, items: [], itemsCount: 0, bytes: 0, maxItems: 0, maxBytes: 0 }),
     });
     const bubbles: string[] = [];
@@ -304,8 +305,9 @@ async function main() {
     await flushDebounce();
     ok(persistedTable()["s4-a"]?.text === "s4 durable queued message", "S4: 前置——发送前草稿已落盘");
     await clickSend();
-    await waitFor(() => bubbles.length === 1, "durable receipt bubble");
-    ok(bubbles.length === 1, "S4: durable 回执后队列气泡恰一次（不重复入队）");
+    await waitFor(() => followups === 1, "durable enqueue");
+    ok(followups === 1, "S4: durable 入队恰一次（不重复入队）");
+    ok(bubbles.length === 0, "S4-tl2679: busy 排队不折 transcript 气泡（条目留 shelf）");
     ok(!("s4-a" in persistedTable()), "S4: durable 受理后持久层已无该草稿（立即重启点）");
     await flushDebounce();
     ok(!("s4-a" in persistedTable()), "S4: durable 延时重启点持久层无该草稿");

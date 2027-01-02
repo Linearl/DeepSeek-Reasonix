@@ -3382,7 +3382,9 @@ export function Composer({
     void rewriteDraft(kb);
   };
 
-  const submit = async () => {
+  // tl2679 方案A：mode 缺省 "queue"（主按钮/Enter=真排队）；"steer-now" 由
+  // 「插入当前轮」独立控件传入（tl2485 r2 当轮 steer 即时注入，不进队列）。
+  const submit = async (mode: "queue" | "steer-now" = "queue") => {
     const composerStarted = bootSurface ? Date.now() : undefined;
     // Task 181: while a queued guidance entry is loaded in the composer, the send
     // key saves that edit (in place, or as a new tail entry when it is already
@@ -3570,6 +3572,13 @@ export function Composer({
         const guidanceText = displayText.trim() || (structured?.display.trim() ?? "");
         const guidanceSubmitText = submitText.trim();
         if (guidanceText) {
+          // tl2679 方案A（用户 20270102 17:35 拍板）：busy 提交的两个去向——
+          //   默认「加入队列」= 真排队：durable followup 队列，条目留在
+          //   ComposerGuidanceShelf（带时间戳行）可管理，正文不立即出现；轮
+          //   空闲后由既有轮末泵派发（task 221 合并组/tl2413 机制复用，多条
+          //   排队合并注入，不退回逐条串行慢注入）。
+          //   「插入当前轮」（steer-now，独立控件）= tl2485 r2 当轮 steer
+          //   即时注入，不进队列——transcript 气泡即其回执面。
           if (!finishing && !localDurableGuidance && onSteer) {
             try {
               // tl2485 r2: structured（上方一次构造）同参递交；纯文本 steer 传
@@ -3583,12 +3592,24 @@ export function Composer({
             }
             return;
           }
-          // Durable follow-up: only clear the composer after a durable receipt.
+          // tl2679：「插入当前轮」显式入口（与上方 opt-out 分支同一 tl2485 r2
+          // 路径，语义不动只加独立入口）。onSteer 缺失的 surface 退回下方
+          // durable 排队——消息不丢优先于注入时机。
+          if (mode === "steer-now" && !finishing && onSteer) {
+            try {
+              await onSteer(guidanceSubmitText, submitTabId, structured);
+              if (followupDraftFingerprint(submitDraftKey) === submittedDraft) clearSubmittedDraft(submitDraftKey, submittedPersistedDraft);
+            } catch (error) {
+              showToast(formatInboxError(error, locale), "warn");
+            }
+            return;
+          }
+          // Durable follow-up (真排队): only clear the composer after a durable receipt.
           const receiptTracker = guidanceReceiptTrackerRef.current;
           receiptTracker?.start(submitDraftKey);
           let unresolvedRequest: PendingFollowup | undefined;
           try {
-            const { enqueueInboxGuidance, enqueueInboxGuidanceForActiveTurn } = await import("../lib/inboxGuidanceSubmit");
+            const { enqueueInboxGuidance } = await import("../lib/inboxGuidanceSubmit");
             const request: PendingFollowup = { key: `followup-${crypto.randomUUID()}`, target,
               tabId: submitTabId || "", display: guidanceText, submit: guidanceSubmitText, structured, draft: submittedDraft };
             if (finishing) {
@@ -3599,26 +3620,24 @@ export function Composer({
               ? target && app.EnqueueInboxFollowupForTarget
                 ? await app.EnqueueInboxFollowupForTarget(target, guidanceText, guidanceSubmitText, structured?.invocations ?? [], request.key)
                 : await enqueueInboxGuidance(app, submitTabId || "", guidanceText, guidanceSubmitText, structured, { idempotency: request.key, turnKey: stopKey })
-              : await enqueueInboxGuidanceForActiveTurn(app, submitTabId || "", guidanceText, guidanceSubmitText, structured, turnId, stopKey);
+              // tl2679 方案A：busy 排队不再绑定当轮——原 enqueueInboxGuidanceForActiveTurn
+              // 的 steer fence（EnqueueInboxSteerForTurn）让条目即刻被当轮消费，
+              // 正是「按下即注入、shelf 恒空」的根因；改走 durable followup
+              // 队列等轮空闲泵派发。
+              : await enqueueInboxGuidance(app, submitTabId || "", guidanceText, guidanceSubmitText, structured, { turnKey: stopKey });
             if (receipt?.error) throw new Error(receipt.error);
             // An in-flight duplicate is not evidence of durable admission.
             const duplicate = Boolean((receipt as { duplicate?: boolean } | undefined)?.duplicate);
             if (!receipt?.itemId) throw new Error("Follow-up receipt unconfirmed");
             const itemId = receipt.itemId;
             const consumedBeforeReceipt = receiptTracker?.takeConsumed(submitDraftKey, itemId) ?? false;
-            // Task 258: an Enter-queued follow-up renders as a transcript
-            // bubble, not a shelf row — the shelf is for messages still
-            // waiting on the user. Two exceptions keep their row: the
-            // finishing-window request (not durable until the turn closes)
-            // and a paused queue (needs the user's intervention to move).
-            const rowStaysVisible = finishing || Boolean(receipt.paused);
-            if (!duplicate && !rowStaysVisible) {
-              submittedGuidanceIdsRef.current.add(itemId);
-              // 任务998：receipt 时刻即入队时刻——气泡时间戳用提交瞬间，不等
-              // 快照回读。
-              onQueueGuidanceBubble?.(guidanceText, itemId, Date.now());
-            }
-            if (!duplicate && !consumedBeforeReceipt && rowStaysVisible) {
+            // tl2679 方案A：排队条目一律留在 shelf（带时间戳行，行内编辑/丢弃/
+            // 排序/多选批量可用），不再折进 transcript 气泡——Task 258 的
+            // 「Enter follow-up=气泡不占 shelf」语义由本任务反转为「Enter
+            // follow-up=shelf 行」；气泡面只留给「插入当前轮」与行级 steer。
+            // 竞态兜底：receipt 到来前条目已被泵消费（consumedBeforeReceipt）
+            // 则正文已在 transcript，不再补挂 shelf 行（不重）。
+            if (!duplicate && !consumedBeforeReceipt) {
               updatePendingGuidanceForDraft(submitDraftKey, (items) => {
                 const next = items.map((item) => receipt.paused ? { ...item, paused: true } : item);
                 if (next.some((item) => item.id === itemId)) return next;
@@ -3631,6 +3650,9 @@ export function Composer({
                   source: "desktop",
                   paused: Boolean(receipt.paused),
                   structured,
+                  // 任务998：receipt 时刻即入队时刻——时间戳行用提交瞬间，不等
+                  // 快照回读。
+                  createdAt: Date.now(),
                 }];
               });
             }
@@ -8111,6 +8133,23 @@ export function Composer({
                     : <ArrowUp size={16} />}
                 </button>
               </Tooltip>
+              {/* tl2679 方案A：「插入当前轮」独立控件——tl2485 r2 当轮 steer
+                  即时注入，不进队列。与「加入队列」主按钮（running 时语义=
+                  真排队）并排；只在运行中在场：轮空闲时当轮 steer 无对象，
+                  该钮随 running 面一起退场，排队即主按钮本义。 */}
+              {running && !guidanceCompose && !receipt && !waiting && (
+                <Tooltip label={t("composer.steerNow")} className="composer-submit-trigger">
+                  <button
+                    type="button"
+                    className="composer__btn composer__btn--steer-now"
+                    onClick={(e) => { if (e.detail <= 1) void submit("steer-now"); }}
+                    disabled={submitBlocked}
+                    aria-label={t("composer.steerNow")}
+                  >
+                    <Zap size={16} />
+                  </button>
+                </Tooltip>
+              )}
               {submitUnavailableHint && <span className="composer-toolbar-send__hint">{submitUnavailableHint}</span>}
             </div>
           </div>
