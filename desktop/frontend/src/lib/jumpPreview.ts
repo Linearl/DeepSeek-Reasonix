@@ -9,6 +9,8 @@
 // picks them up with no further UI changes (the component forwards the
 // anchor as-is).
 
+import type { QuestionPreviewStatus } from "./transcriptGrouping";
+
 export type JumpPreviewSource = {
   text: string;
   title?: string;
@@ -18,6 +20,9 @@ export type JumpPreviewSource = {
   response?: string;
   tools?: readonly string[];
   loaded?: boolean;
+  /** tl2657: preview state badge (generating / unanswered / attachments-only /
+   *  index-pending). "answered" renders no badge. */
+  status?: QuestionPreviewStatus;
 };
 
 export type JumpPreviewContent = {
@@ -31,6 +36,8 @@ export type JumpPreviewContent = {
   tools: string[];
   /** True for not-yet-loaded aggregated turns: title-only compact card. */
   placeholder: boolean;
+  /** tl2657: badge state; "answered" and undefined render no badge. */
+  status?: QuestionPreviewStatus;
 };
 
 export type JumpPreviewFlip = "none" | "down" | "up";
@@ -108,7 +115,7 @@ export function buildJumpPreviewContent(source: JumpPreviewSource): JumpPreviewC
   // Not-yet-loaded aggregated turns have no real content: title-only card.
   if (placeholder) {
     const title = (explicitTitle || lines[0] || "").slice(0, JUMP_PREVIEW_PLACEHOLDER_MAX_CHARS);
-    return { title, bodyLines: [], response: "", tools: [], placeholder: true };
+    return { title, bodyLines: [], response: "", tools: [], placeholder: true, status: source.status ?? "index-pending" };
   }
 
   const tools = normalizeJumpPreviewTools(source.tools);
@@ -141,6 +148,7 @@ export function buildJumpPreviewContent(source: JumpPreviewSource): JumpPreviewC
     response,
     tools,
     placeholder: false,
+    status: source.status,
   };
 }
 

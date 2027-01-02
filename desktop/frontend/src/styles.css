@@ -5664,20 +5664,22 @@ a[href] {
   line-height: inherit;
 }
 
+/* tl2657: the navigator hugs the transcript's LEFT edge; the transcript keeps
+   its own scrollbar on the right. The preview card expands toward the body. */
 .transcript-shell > .jump-bar {
   position: absolute;
   top: 50%;
-  right: 0;
+  left: 0;
   z-index: var(--z-inline-sticky);
   max-width: none;
   margin: 0;
-  transform: translate(4px, -50%);
+  transform: translate(-4px, -50%);
 }
 .jump-bar {
   z-index: var(--z-inline-sticky);
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: flex-start;
   width: 56px;
   height: 240px;
   /* tl1704: the rail must stay inside .transcript-shell (its containing block).
@@ -5691,24 +5693,57 @@ a[href] {
   pointer-events: none;
   animation: jump-bar-in 0.18s ease-out 0.08s forwards;
 }
+/* tl2657: catalog scope label — which slice of the session is browsable. */
+.jump-scope {
+  flex: 0 0 auto;
+  max-width: 100%;
+  margin-bottom: 4px;
+  padding: 1px 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-caption);
+  line-height: 1.4;
+  color: var(--fg-faint);
+  pointer-events: none;
+}
+/* tl2657: the catalog is an independently scrolling list — wheel scrolling
+   stops at its edges (contain) and never drags the transcript scroller. */
 .jump-scroll {
   position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
   width: 32px;
-  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
   cursor: pointer;
   pointer-events: auto;
   outline: none;
+}
+.jump-rail {
+  position: relative;
+  width: 100%;
 }
 .jump-item {
   position: absolute;
   left: 0;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: flex-start;
   width: 32px;
   height: 3px;
   transform: translateY(-50%);
   pointer-events: none;
+}
+/* tl1698 底部锚：tl2657 行模型下锚行 sticky 贴住目录视口下缘，内容再长也
+   一击可达（点它落转录末行；窗口停在中段页时由 Transcript 包装为载入末页）。
+   同为 z:auto 时后绘制的兄弟盖在 rail 行之上，无需抬 token。 */
+.jump-scroll > .jump-item--bottom {
+  position: sticky;
+  bottom: 6px;
+  margin-top: -6px;
+  transform: none;
 }
 .jump-scroll:focus-visible {
   border-radius: var(--radius-sm);
@@ -5770,17 +5805,19 @@ a[href] {
    computed placement from jumpPreviewPlacement() — centered by default and
    flipped/clamped near the rail's edges — so no translate centering here.
    tl2251: width tier widened to the DSH TurnNavigator's 300px and the card
-   gained the agent-side response segment below the question body. */
+   gained the agent-side response segment below the question body.
+   tl2657: the rail sits on the LEFT edge, so the card expands toward the body
+   (left: 100%) instead of off-screen. */
 .jump-preview {
   position: absolute;
-  right: 100%;
+  left: 100%;
   top: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
   width: max-content;
   max-width: 300px;
-  margin-right: 12px;
+  margin-left: 12px;
   padding: 8px 10px;
   overflow: hidden;
   border: 1px solid var(--border);
@@ -5791,6 +5828,26 @@ a[href] {
   font-size: var(--text-sm);
   line-height: 1.45;
   pointer-events: none;
+}
+/* tl2657: per-question state badge — generating / unanswered /
+   attachments-only / index-pending ("answered" renders no badge). */
+.jump-preview-badge {
+  display: inline-flex;
+  align-items: center;
+  width: max-content;
+  padding: 1px 7px;
+  border-radius: var(--radius-md);
+  background: var(--bg-soft);
+  font-size: var(--font-caption);
+  line-height: 1.4;
+  color: var(--fg-dim);
+}
+.jump-preview-badge[data-status="streaming"] {
+  color: var(--accent);
+}
+.jump-preview-badge[data-status="index-pending"] {
+  border: 1px dashed var(--border);
+  background: transparent;
 }
 .jump-preview-title {
   display: -webkit-box;

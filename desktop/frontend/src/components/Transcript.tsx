@@ -78,6 +78,7 @@ import { canRequestOlderHistory, createOlderHistoryGateLogger, explainOlderHisto
 import { reportFrontendLog } from "../lib/frontendLog";
 import { useAutoLoadOlderEnabled } from "../lib/autoLoadOlderPreference";
 import { TranscriptHistoryRequest } from "../lib/transcriptHistoryRequest";
+import { getTranscriptStore, type QuestionTurnPreview } from "../lib/transcriptStore";
 import type { TranscriptQuestionNavigatorHandle } from "./TranscriptQuestionNavigator";
 import { useTranscriptQuestions } from "../lib/useTranscriptQuestionNavigation";
 import { useTranscriptSelectableRows } from "../lib/useTranscriptSelectableRows";
@@ -672,6 +673,25 @@ export const Transcript = memo(function Transcript(props: TranscriptProps) {
     return jumpToBlock(block.key);
   });
   const questionNavigatorRef = useRef<TranscriptQuestionNavigatorHandle>(null);
+  // tl2657: bottom anchor — when the resident window sits mid-session (after a
+  // cross-page direct jump), "jump to bottom" must load the latest page
+  // (question-jump-latest replace) and then follow the tail; when the window
+  // already ends at the newest turn it stays the kernel's scrollToBottom.
+  const handleJumpBottom = useTranscriptCommand(() => {
+    const lastLoaded = questions[questions.length - 1];
+    if (onLoadOlderHistory && totalQuestions > 0 && lastLoaded && lastLoaded.turn + 1 < totalQuestions) {
+      void Promise.resolve(onLoadOlderHistory(undefined, "question-jump-latest")).then(() => scrollToBottom());
+      return;
+    }
+    scrollToBottom();
+  });
+  // tl2657: on-demand excerpt for a hovered question outside the resident
+  // window — a read-only small slice through the store singleton; it never
+  // commits into the resident window, so browsing never moves the viewport.
+  const handleQuestionPreviewTurn = useCallback((turn: number): Promise<QuestionTurnPreview | undefined> => {
+    if (!tabId) return Promise.resolve(undefined);
+    return getTranscriptStore().previewTurnSnapshot(tabId, props.historySessionPath ?? resolvedSessionKey, turn);
+  }, [props.historySessionPath, resolvedSessionKey, tabId]);
   const history = useMemo(() => new TranscriptHistoryRequest(transcriptKernel), [transcriptKernel]);
   // 任务 448 收尾（445 调研 §1.5-2）：组件层拒绝此前零日志，装机取证只能靠
   // `history.older-request` 缺席反推。转换式留痕：同一原因连续拒绝只记首条，
@@ -979,10 +999,10 @@ export const Transcript = memo(function Transcript(props: TranscriptProps) {
           </LiveStreamContext.Provider>
           </SubagentLiveContext.Provider>
         )}
-        {!empty && showQuestionNav && <Suspense fallback={null}><TranscriptQuestionNavigator ref={questionNavigatorRef} kernel={transcriptKernel}
+        {!empty && showQuestionNav && <Suspense fallback={null}><TranscriptQuestionNavigator key={resolvedSessionKey} ref={questionNavigatorRef} kernel={transcriptKernel}
           requestOlder={requestOlder} loadingOlderHistory={loadingOlderHistory} loadedByTurn={loadedByTurn}
           jump={jumpToLoadedQuestion} questions={questions} totalQuestions={totalQuestions} activeTurn={activeQuestion}
-          onJumpBottom={scrollToBottom} /></Suspense>}
+          onJumpBottom={handleJumpBottom} hasOlderHistory={hasOlderHistory} onPreviewTurn={handleQuestionPreviewTurn} /></Suspense>}
       {showQuestionNav && (
         <Suspense fallback={null}>
           <QuestionSearchPanel

@@ -141,7 +141,10 @@ console.log("\ntask 523 append-only paging (store layer)");
   const root = join(dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
   const controller = readFileSync(join(root, "lib", "useController.ts"), "utf8");
   eq(/revisionCompat|revisionGrewOrEqual/.test(controller), true, "controller: revision comparison tolerates monotonic growth");
-  eq(/current\.meta\.sessionGeneration === sessionGeneration|current\.meta\?\.sessionGeneration !== sessionGeneration/.test(controller),
+  // 源码钉跟上 sameGeneration 重构（tl2645 滚合把裸等号比较换成同一 helper；
+  // 语义不变：sessionGeneration 变化仍拒绝该页——本钉 20270102 基线已红，
+  // tl2657 定向修复只更新判据形态，不改行为）。
+  eq(/sameGeneration\(sessionGeneration,\s*current\.meta\?\.(metaGeneration|sessionGeneration)\)|current\.meta\.sessionGeneration === sessionGeneration|current\.meta\?\.sessionGeneration !== sessionGeneration/.test(controller),
     true, "controller: a changed session generation still rejects the page");
   eq(controller.includes("digestMatches(sessionDigest, currentDigest)"), false,
     "controller: the whole-session digest equality gate is gone (it failed on every append)");

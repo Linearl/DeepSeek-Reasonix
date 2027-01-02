@@ -274,7 +274,9 @@ const EXPECTED_NAMESPACE_CLASS_COUNTS = {
   // 随 App.EditAndResendForTab 桥接删除而消亡——删除同笔登记，计数随件下调）
   // provider 20 = 16 + 4（tl2498/8fd617702f ask 落盘新增 provider DTO 四类：
   // AskRecord/AskRecordAnswer/AskRecordOption/AskRecordQuestion——同笔 regen+
-  // 登记惯例，先例 fa2da12f4b provider 15→16；tl1539 桌面侧段验收补登）。
+  // 登记惯例，先例 fa2da12f4b provider 15→16；tl1539 桌面侧段验收补登。
+  // tl2657 定向 regen 同笔现形 CompletedRead/PausedRead/ReadCompletion/ReadPause
+  // 只读 DTO 四类亦在列；双棒独立收口同值 20，滚合合一留痕）。
   main: 255, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 20,
   skill: 3, // tl2613: UsageReport, UsageItem, UsageRecord.
   session: 28, settingsview: 31, stats: 3, tabcore: 18, taskcatalog: 2,

@@ -993,6 +993,14 @@ func (a *App) pageHistorySliceSource(src *historySliceSource, req HistorySliceRe
 		return page, nil
 	}
 
+	// tl2657: cap the window at the target turn; an unservable neighbourhood
+	// keeps the caller's resident window (empty page, no cursor).
+	if shrunk, unservable := applyBeforeTurnWindow(src, hi, req.BeforeTurn); unservable {
+		return page, nil
+	} else {
+		hi = shrunk
+	}
+
 	// Turn budget: the oldest visible turn this page may reach.
 	newestTurn := src.turns[hi-1]
 	oldestTurn := 0

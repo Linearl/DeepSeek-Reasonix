@@ -1206,6 +1206,10 @@ export interface HistorySliceRequest {
   turns?: number;
   entries?: number;
   bytes?: number;
+  // tl2657 cross-page question jump: cap the page's newest visible turn, so
+  // one request lands a page on the target question's neighbourhood instead
+  // of paging linearly toward it. 0/absent = uncapped (latest page).
+  beforeTurn?: number;
 }
 
 // HistoryContentRef marks a string field replaced inline by a ≤4KiB preview;

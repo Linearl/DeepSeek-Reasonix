@@ -82,6 +82,12 @@ const ALLOWED_RAW_SCROLLTOP = new Set([
   // anchor: the reading position stays put instead of jumping). Reads via
   // onPanelScroll predate this and stay untouched.
   "components/CollabInboxPanel.tsx",
+  // components/QuestionJumpBar.tsx (tl 2657): the question navigator catalog's
+  // own scroller — an independent surface beside the transcript (keyboard row
+  // reveal keeps the targeted row inside the catalog viewport). The catalog
+  // scrolls itself; it never writes the transcript viewport, which keeps its
+  // single fenced writer (transcriptViewportWriter).
+  "components/QuestionJumpBar.tsx",
 ]);
 const IMPERATIVE_SCROLL_RE = /\.scroll(?:To|By)\s*\(|\.scrollTo(?:Offset|Index)\s*\(/;
 const RAW_SCROLLTOP_WRITE_RE = /\.scrollTop\s*=(?!=)/;

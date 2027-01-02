@@ -3,7 +3,7 @@
 import { JSDOM } from "jsdom";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import { QUESTION_JUMP_MAX_MARKERS, QuestionJumpBar, questionTurnFromRailY, sampledQuestionTurns } from "../components/QuestionJumpBar";
+import { QUESTION_JUMP_MAX_MARKERS, QUESTION_JUMP_OVERSCAN_ROWS, QuestionJumpBar, questionTurnFromRailY, sampledQuestionTurns } from "../components/QuestionJumpBar";
 import { LocaleProvider } from "../lib/i18n";
 import type { QuestionAnchor } from "../lib/transcriptGrouping";
 
@@ -126,20 +126,36 @@ bar = document.querySelector(".jump-bar") as HTMLElement;
 rail = document.querySelector(".jump-scroll") as HTMLElement;
 bar.getBoundingClientRect = () => rect(0, 240, 56);
 rail.getBoundingClientRect = () => rect(0, 240, 32);
+// tl2657 行模型：目录可滚动后，虚拟窗口按视口（mock 240px）+ overscan 有界
+// 渲染。挂载时视口未就绪退化为全渲染，先触发一次 scroll 让窗口按 mock 视口
+// 重算——这也是真实环境窗口尺寸变化的同步路径。
+rail.scrollTop = 0;
+await act(async () => {
+  rail.dispatchEvent(new Event("scroll"));
+  await flushTimers();
+});
 const markers = Array.from(document.querySelectorAll<HTMLElement>(".jump-item"));
-eq(markers.length, QUESTION_JUMP_MAX_MARKERS, "10,000 questions render only the bounded marker set");
+const bounded = Math.ceil(240 / 12) + 2 * QUESTION_JUMP_OVERSCAN_ROWS + 1;
+eq(markers.length <= bounded, true, `10,000 questions render only the virtual window (${markers.length} <= ${bounded} rows)`);
+eq(markers.length < 10_000, true, "10,000 questions never render the whole catalog");
 for (const marker of markers) {
   marker.getBoundingClientRect = () => { throw new Error("marker geometry must not be read"); };
 }
 
 const unloadedTurn = 6_789;
 await act(async () => {
-  const clientY = ((unloadedTurn + 0.5) / 10_000) * 240;
+  // tl2657 行模型：目录滚到目标行附近（浏览候选），行偏移命中即逐问对齐——
+  // 10,000 问下任意相邻两问都可单独选中，不再受 60 刻度抽样限制。
+  rail.scrollTop = unloadedTurn * 12 - 100;
+  rail.dispatchEvent(new Event("scroll"));
+  await flushTimers();
+  // 目标行中心相对目录顶：offsetY = clientY - railTop + scrollTop = 6789*12 + 6。
+  const clientY = (unloadedTurn * 12 + 6) - rail.scrollTop;
   rail.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientY }));
   rail.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientY }));
   await flushTimers();
 });
-eq(jumps.at(-1)?.turn, unloadedTurn, "a long aggregated rail still targets the exact unloaded question");
+eq(jumps.at(-1)?.turn, unloadedTurn, "the scrolling catalog still targets the exact unloaded question");
 eq(jumps.at(-1)?.loaded, false, "an unloaded aggregate target keeps the lazy-load contract");
 
 // ── tl2251: the hover preview renders the agent-side response segment.
@@ -164,20 +180,20 @@ bar.getBoundingClientRect = () => rect(0, 240, 56);
 rail.getBoundingClientRect = () => rect(0, 240, 32);
 
 await act(async () => {
-  // Turn 0 的中心：(0 + 0.5) / 3 × 240 = 40。
-  rail.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientY: 40 }));
+  // tl2657 行模型：Turn 0 的行中心 = 0 × 12 + 6。
+  rail.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientY: 6 }));
   await flushTimers();
 });
 eq(document.querySelector(".jump-preview-response")?.textContent, "第一问的回复正文", "a non-empty response renders the agent-side segment");
 
 await act(async () => {
-  rail.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientY: 120 }));
+  rail.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientY: 18 }));
   await flushTimers();
 });
 eq(document.querySelector(".jump-preview-response"), null, "a response-less turn renders no empty response segment");
 
 await act(async () => {
-  rail.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientY: 200 }));
+  rail.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientY: 30 }));
   await flushTimers();
 });
 eq(document.querySelector(".jump-preview-response"), null, "a whitespace-only response renders no response segment");
@@ -197,8 +213,12 @@ rail = document.querySelector(".jump-scroll") as HTMLElement;
 bar.getBoundingClientRect = () => rect(0, 240, 56);
 rail.getBoundingClientRect = () => rect(0, 240, 32);
 await act(async () => {
-  // Turn 30 的中心：(30 + 0.5) / 50 × 240 = 146.4。
-  rail.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientY: 146.4 }));
+  // tl2657 行模型：Turn 30 的行中心 = 30 × 12 + 6 = 366；目录滚过 300px 后
+  // 它落在视口内（clientY = 366 − 300）。
+  rail.scrollTop = 300;
+  rail.dispatchEvent(new Event("scroll"));
+  await flushTimers();
+  rail.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientY: 66 }));
   await flushTimers();
 });
 eq(document.querySelector(".jump-preview")?.getAttribute("data-placeholder"), "true", "an unloaded turn still shows the placeholder card");
