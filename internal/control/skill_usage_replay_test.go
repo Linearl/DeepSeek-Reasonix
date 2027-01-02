@@ -5,10 +5,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"reasonix/internal/event"
+	"reasonix/internal/provider"
 	"reasonix/internal/sessioninbox"
 	"reasonix/internal/skill"
 )
@@ -200,7 +202,7 @@ func TestSkillUsageInboxDelivery(t *testing.T) {
 						t.Fatal(err)
 					}
 					for range 2 {
-						if _, err = inboxSteerLoaderWithSkills(st, id, s)(); err != nil {
+						if _, err = inboxSteerLoaderWithSkills(st, id, s, nil)(); err != nil {
 							t.Fatal(err)
 						}
 					}
@@ -431,23 +433,39 @@ func TestSkillUsageStructuredSteer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// tl2680: the inline skill chip no longer degrades — it is admitted
+	// mid-turn and the loader expands it with the pump's own composition.
 	got, err := c.TrySteerInboxItem(rec.ItemID)
-	if err != nil || got.Disposition != sessioninbox.DispositionQueuedFollowup {
-		t.Fatalf("chip consumed as plain guidance: %+v %v", got, err)
+	if err != nil || got.Disposition != sessioninbox.DispositionSteerAccepted {
+		t.Fatalf("structured chip disposition = %+v %v, want steer_accepted", got, err)
 	}
 	meta, env, err := c.ReadInboxItem(rec.ItemID)
-	if err != nil || meta.Intent != sessioninbox.IntentFollowup || len(env.Invocations) != 1 {
-		t.Fatalf("lost structured followup: %+v %v", meta, err)
+	if err != nil || meta.Intent != sessioninbox.IntentSteer || len(env.Invocations) != 1 {
+		t.Fatalf("lost structured steer: %+v %v", meta, err)
 	}
 	release.Do(func() { close(prov.release) })
-	for range 2 {
-		if e := waitForDoneWithin(t, done, inboxDispatchTestTimeout); e.Err != nil {
-			t.Fatal(e.Err)
-		}
+	if e := waitForDoneWithin(t, done, inboxDispatchTestTimeout); e.Err != nil {
+		t.Fatal(e.Err)
 	}
 	waitIdle(t, c)
+	// 模型侧载荷断言：注入的 user 消息含技能渲染正文（skill-pin 形态）而非
+	// 裸斜杠原文——撤 loader 展开后此断言立即红（载荷退回 "chip task"）。
+	injected := ""
+	if len(prov.requests) >= 2 {
+		for _, msg := range prov.requests[len(prov.requests)-1].Messages {
+			if msg.Role == provider.RoleUser && strings.Contains(msg.Content, "chip task") {
+				injected = msg.Content
+			}
+		}
+	}
+	if injected == "" {
+		t.Fatalf("expanded steer never reached the provider (%d requests)", len(prov.requests))
+	}
+	if !strings.Contains(injected, `<skill-pin name="guide">`) || !strings.Contains(injected, "steer-guide") {
+		t.Fatalf("injected payload missing rendered skill body: %q", injected)
+	}
 	r, err := s.UsageHistory(dir, nil)
 	if err != nil || len(r.Items) != 1 || len(r.Items[0].Calls) != 1 || r.Items[0].Calls[0].Result != "loaded" {
-		t.Fatalf("follow-up failed to load once: %+v %v", r, err)
+		t.Fatalf("mid-turn chip failed to load once: %+v %v", r, err)
 	}
 }

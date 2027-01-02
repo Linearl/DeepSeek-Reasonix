@@ -1187,6 +1187,19 @@ type SteerPayload struct {
 	Text   string
 	Images []string
 	At     int64
+	// Display (tl2680) is the user-side transcript face — the slash-form text
+	// the user sent; the loader expands structured invocations into Text
+	// (model-side) and pins the badge-able original here. Empty on plain steers.
+	Display string
+}
+
+// steerDisplay returns the user-side transcript face (tl2680): Display when
+// the loader separated the two faces, Text otherwise.
+func (p SteerPayload) steerDisplay() string {
+	if trimmed := strings.TrimSpace(p.Display); trimmed != "" {
+		return trimmed
+	}
+	return p.Text
 }
 
 // steerEntry is one mid-turn guidance admission.

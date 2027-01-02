@@ -6,8 +6,13 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22390,
+<<<<<<< HEAD
     "file-size": 176500,
     "function-size": 19298,
+=======
+    "file-size": 176478,
+    "function-size": 19307,
+>>>>>>> f5643ec89d
     "layering": 3,
     "marker": 0,
     "narrative": 188,
@@ -2440,7 +2445,7 @@
     "internal/agent/agent.go": {
       "complexity": 54,
       "essay": 228,
-      "file-size": 3640,
+      "file-size": 3653,
       "function-size": 471,
       "narrative": 9,
       "struct-state": 36
@@ -3350,8 +3355,8 @@
     "internal/agent/run_loop.go": {
       "complexity": 27,
       "essay": 126,
-      "file-size": 382,
-      "function-size": 453
+      "file-size": 389,
+      "function-size": 460
     },
     "internal/agent/run_usage.go": {
       "complexity": 1
@@ -5254,7 +5259,7 @@
     },
     "internal/control/inbox_steer.go": {
       "essay": 6,
-      "function-size": 5
+      "function-size": 7
     },
     "internal/control/inbox_task999_softnotice_test.go": {
       "essay": 2
@@ -6125,7 +6130,7 @@
     },
     "internal/provider/provider.go": {
       "essay": 20,
-      "file-size": 420
+      "file-size": 424
     },
     "internal/provider/quota_error.go": {
       "essay": 4

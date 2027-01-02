@@ -1,6 +1,8 @@
 package serve
 
 import (
+	"strings"
+
 	"reasonix/internal/agent"
 	"reasonix/internal/provider"
 )
@@ -45,6 +47,12 @@ func historyMessages(msgs []provider.Message) []historyMessage {
 		// Steer messages are surfaced as a notice, not a user message.
 		if m.Role == provider.RoleUser {
 			if text, handled := agent.ReplaySteerText(m.Content); handled {
+				// tl2680: notice face renders the pinned user-authored slash form
+				// so the badge extractor sees the original tokens (模型侧展开、
+				// 用户侧徽章).
+				if display := strings.TrimSpace(m.SteerDisplay); display != "" {
+					text = display
+				}
 				if text != "" {
 					out = append(out, historyMessage{Role: "notice", Content: "↪ " + text, CreatedAt: m.CreatedAt})
 				}

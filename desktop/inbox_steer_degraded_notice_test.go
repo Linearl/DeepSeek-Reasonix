@@ -30,16 +30,20 @@ import (
 // while the turn is genuinely running, then answers every later request with a
 // plain final text. The started channel is closed exactly once (sync.Once) —
 // a second Stream call must not re-close it (close of closed channel panic).
+// tl2680: every request is recorded so tests can assert the model-side steer
+// payload (the expanded skill composition) reached the provider.
 type blockingSteerProvider struct {
 	started     chan struct{}
 	release     chan struct{}
 	startedOnce sync.Once
+	requests    []provider.Request
 }
 
 func (p *blockingSteerProvider) Name() string { return "blocking-steer" }
 
 func (p *blockingSteerProvider) Stream(ctx context.Context, req provider.Request) (<-chan provider.Chunk, error) {
 	ch := make(chan provider.Chunk, 2)
+	p.requests = append(p.requests, req)
 	p.startedOnce.Do(func() { close(p.started) })
 	go func() {
 		defer close(ch)

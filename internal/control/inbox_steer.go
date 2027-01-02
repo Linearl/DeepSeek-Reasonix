@@ -47,10 +47,13 @@ func (c *Controller) unlockInboxSteerAdmission(dispatch *bool) {
 }
 
 func inboxSteerLoader(st *sessioninbox.Store, itemID string) func() (agent.SteerPayload, error) {
-	return inboxSteerLoaderWithSkills(st, itemID, nil)
+	return inboxSteerLoaderWithSkills(st, itemID, nil, nil)
 }
 
-func inboxSteerLoaderWithSkills(st *sessioninbox.Store, itemID string, store *skill.Store) func() (agent.SteerPayload, error) {
+// inboxSteerLoaderWithSkills builds the consume-time loader; skills (tl2680)
+// expands frozen entities via the pump's own composition. nil skills keeps the
+// strict gateway's historical semantics (跨端只走 strict 入口).
+func inboxSteerLoaderWithSkills(st *sessioninbox.Store, itemID string, store *skill.Store, skills *skillSet) func() (agent.SteerPayload, error) {
 	return func() (agent.SteerPayload, error) {
 		meta, env, err := st.ReadItem(itemID)
 		if err != nil {
@@ -76,6 +79,28 @@ func inboxSteerLoaderWithSkills(st *sessioninbox.Store, itemID string, store *sk
 		if block != "" {
 			return agent.SteerPayload{}, &agent.SteerBodyError{Body: text, Err: fmt.Errorf("frozen reference unavailable: %s", block)}
 		}
+		// tl2680: expand frozen entities BEFORE the consume transition — an
+		// expansion failure must leave the item accepted for the unapplied
+		// face, not consumed-and-lost (模型侧展开、用户侧徽章).
+		display := ""
+		var expandedInline []skill.Skill
+		if skills != nil {
+			if requests := controlInvocationsFromInbox(env); len(requests) > 0 {
+				prepared, expandErr := skills.prepareInvocationComposition(materialized, requests)
+				if expandErr != nil {
+					return agent.SteerPayload{}, &agent.SteerBodyError{Body: text, Err: expandErr}
+				}
+				if len(prepared.subagents) > 0 {
+					// Defense in depth behind canSteerEnvelope's subagent veto:
+					// a chip can mislabel its Kind — RunAs resolution above is
+					// the authoritative face.
+					return agent.SteerPayload{}, &agent.SteerBodyError{Body: text, Err: fmt.Errorf("subagent invocation cannot steer the active turn")}
+				}
+				materialized = prepared.composed
+				expandedInline = prepared.inline
+				display = text
+			}
+		}
 		// 任务870: frozen images ride the injected steer message so the next
 		// provider request carries them. Admission is capability-gated in
 		// trySteerInboxItem; a non-vision model never reaches this branch with
@@ -91,6 +116,12 @@ func inboxSteerLoaderWithSkills(st *sessioninbox.Store, itemID string, store *sk
 			return agent.SteerPayload{}, &agent.SteerBodyError{Body: text, Err: err}
 		}
 		recordSkillLoads(context.Background(), store, env.Extra[parkedSkillKey])
+		// tl2680: per-chip receipts, same id derivation as the pump's
+		// invocationOrigin — composer chips never write parkedSkillKey, so the
+		// channels never double-count one entity.
+		if display != "" {
+			recordInvocationLoads(context.Background(), store, itemID, expandedInline)
+		}
 		// Task 309: the mail just entered the recipient's context — the read
 		// level. Best-effort: a receipt failure must not fail the injection,
 		// so the error is swallowed after this consume boundary succeeded.
@@ -120,7 +151,7 @@ func inboxSteerLoaderWithSkills(st *sessioninbox.Store, itemID string, store *sk
 		if !meta.CreatedAt.IsZero() {
 			at = meta.CreatedAt.UnixMilli()
 		}
-		return agent.SteerPayload{Text: textutil.FirstTrimmed(materialized, text), Images: images, At: at}, nil
+		return agent.SteerPayload{Text: textutil.FirstTrimmed(materialized, text), Images: images, At: at, Display: display}, nil
 	}
 }
 
@@ -228,9 +259,10 @@ func (c *Controller) TrySteerInboxItemForTurn(turnID, id string) (sessioninbox.I
 }
 
 func (c *Controller) canSteerEnvelope(env sessioninbox.PromptEnvelope) bool {
-	// Text steering cannot execute chips. Both chips and images unsupported
-	// by the active model must stay intact for their own follow-up turn.
-	return !hasInboxInvocations(env) && c.steerImagesInjectable(env)
+	// tl2680: the 0b0d2c03a3 inline-entity veto is lifted — the loader expands
+	// chips via the pump's composition. Subagent chips keep their veto (no
+	// mid-turn orchestration surface); images stay capability-gated (任务870).
+	return !hasInboxSubagentInvocations(env) && c.steerImagesInjectable(env)
 }
 
 // steerImagesInjectable is the single image-capability admission criterion
@@ -292,7 +324,9 @@ func (c *Controller) trySteerInboxItem(id, expectedTurnID string) (sessioninbox.
 		return sessioninbox.InboxReceipt{ItemID: id, Disposition: sessioninbox.DispositionRejectedRotating, Capacity: cap}, nil
 	}
 	// Capture only the store pointer + item id. Load body from disk at consume.
-	loader := inboxSteerLoaderWithSkills(st, id, c.skills.store)
+	// tl2680: the controller's skill set rides along so frozen invocation
+	// entities expand into the model-side payload at consume time.
+	loader := inboxSteerLoaderWithSkills(st, id, c.skills.store, &c.skills)
 	steerable := c.canSteerEnvelope(env)
 	// Persist the admission boundary before exposing the loader to the agent.
 	// Holding c.mu for the short in-memory enqueue serializes active tracking
