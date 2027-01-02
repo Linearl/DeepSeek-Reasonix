@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"strings"
 
 	"reasonix/internal/sessioninbox"
 	"reasonix/internal/skill"
@@ -65,6 +66,17 @@ func recordSkillLoads(ctx context.Context, store *skill.Store, encoded string) {
 	}
 }
 
+// recordInvocationLoads writes one usage receipt per expanded inline chip
+// (tl2680): no run ctx here, so receipt ids derive directly from the item id
+// — identical to the pump's invocationOrigin for the same item.
+func recordInvocationLoads(ctx context.Context, store *skill.Store, itemID string, inline []skill.Skill) {
+	for i, sk := range inline {
+		store.UsageOrigin(sk).
+			WithInvocationID(inboxInvocationReceiptID(itemID, sk.RunAs, i)).
+			RecordLoad(ctx, "composer", true)
+	}
+}
+
 // Never accept attribution from caller-supplied Extra or carry a rendered
 // skill over to a new body typed into the inbox editor.
 func withSkillLoads(extra map[string]string, encoded string) map[string]string {
@@ -115,6 +127,21 @@ func hasInboxInvocations(env sessioninbox.PromptEnvelope) bool {
 	return env.Invocation != nil || len(env.Invocations) != 0
 }
 
+// hasInboxSubagentInvocations reports whether any frozen entity is an explicit
+// subagent chip (tl2680: inline chips no longer veto; a subagent chip keeps
+// its veto — the pump is the only complete execution path for one).
+func hasInboxSubagentInvocations(env sessioninbox.PromptEnvelope) bool {
+	if env.Invocation != nil && strings.EqualFold(strings.TrimSpace(env.Invocation.Kind), "subagent") {
+		return true
+	}
+	for _, inv := range env.Invocations {
+		if strings.EqualFold(strings.TrimSpace(inv.Kind), "subagent") {
+			return true
+		}
+	}
+	return false
+}
+
 // Inbox row IDs are persisted UUIDs. Include the kind and ordinal so two
 // identical chips in the same submission remain independent calls.
 func (s *skillSet) invocationOrigin(ctx context.Context, sk skill.Skill, ordinal int) skill.UsageOrigin {
@@ -123,6 +150,13 @@ func (s *skillSet) invocationOrigin(ctx context.Context, sk skill.Skill, ordinal
 	if id == "" {
 		return origin
 	}
-	key := fmt.Sprintf("inbox/%s/%s/%d", id, sk.RunAs, ordinal)
-	return origin.WithInvocationID(fmt.Sprintf("%x", sha256.Sum256([]byte(key))))
+	return origin.WithInvocationID(inboxInvocationReceiptID(id, sk.RunAs, ordinal))
+}
+
+// inboxInvocationReceiptID derives the durable invocation id for one chip of
+// one inbox item — shared by the pump and the steer loader, so the same entity
+// attributes to the same id space on both delivery paths (tl2613 ledger).
+func inboxInvocationReceiptID(itemID string, runAs skill.RunAs, ordinal int) string {
+	key := fmt.Sprintf("inbox/%s/%s/%d", itemID, runAs, ordinal)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
 }

@@ -65,25 +65,32 @@ func SteerRows(m provider.Message, unapplied bool) ([]tabcore.HistoryMessage, bo
 	if !isSteer {
 		return nil, false
 	}
-	// tl2508: whether the Auto Guard body hides is an SSOT decision
-	// (host_auto_guard, v1=hidden = old ReplaySteerText empty-body drop);
-	// folded/visible classes flow into the notice face below.
-	if agent.IsHostRecoveryGuidance(text) &&
-		injectionvisibility.Default().ActionForInjection(injectionvisibility.IDHostAutoGuard) == injectionvisibility.ActionHidden {
-		return nil, true
-	}
-	// tl1347: mid-turn steer bodies embed the controller's frozen reference
-	// preamble ("Referenced context:" + <image>/<file>/<dir>/<resource> XML
-	// blocks — the model-side representation of the user's @-references).
-	// The user-turn replay path strips it (ReplayUserContent); the
-	// steer path never did, so the raw XML leaked into replayed steer
-	// bubbles. Same strip here; a reference-only steer then has no visible
-	// body and is dropped by the empty guard below.
-	if stripped := control.StripReferencedContextPrefix(text); stripped != text {
-		text = strings.TrimSpace(stripped)
-	}
-	if text == "" {
-		return nil, true
+	// tl2680: an expanded steer persists the model-side composition; the notice
+	// face renders the pinned user-authored slash form so the badge extractor
+	// sees the original tokens (模型侧展开、用户侧徽章).
+	if display := strings.TrimSpace(m.SteerDisplay); display != "" {
+		text = display
+	} else {
+		// tl2508: whether the Auto Guard body hides is an SSOT decision
+		// (host_auto_guard, v1=hidden = old ReplaySteerText empty-body drop);
+		// folded/visible classes flow into the notice face below.
+		if agent.IsHostRecoveryGuidance(text) &&
+			injectionvisibility.Default().ActionForInjection(injectionvisibility.IDHostAutoGuard) == injectionvisibility.ActionHidden {
+			return nil, true
+		}
+		// tl1347: mid-turn steer bodies embed the controller's frozen reference
+		// preamble ("Referenced context:" + <image>/<file>/<dir>/<resource> XML
+		// blocks — the model-side representation of the user's @-references).
+		// The user-turn replay path strips it (ReplayUserContent); the
+		// steer path never did, so the raw XML leaked into replayed steer
+		// bubbles. Same strip here; a reference-only steer then has no visible
+		// body and is dropped by the empty guard below.
+		if stripped := control.StripReferencedContextPrefix(text); stripped != text {
+			text = strings.TrimSpace(stripped)
+		}
+		if text == "" {
+			return nil, true
+		}
 	}
 	if unapplied {
 		return []tabcore.HistoryMessage{{

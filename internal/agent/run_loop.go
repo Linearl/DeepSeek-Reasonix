@@ -289,14 +289,21 @@ func (a *Agent) runToolLoop(ctx context.Context, state *turnRuntime) (runErr err
 			// event, ledger replay and the hydrate page share ONE steer
 			// identity (local metadata only; folded out of every digest).
 			steerMessageID := NewMessageID()
+			// tl2680: persisted body = model-side composition; SteerDisplay pins
+			// the user-authored slash form as local metadata so the replayed
+			// notice renders the badge (模型侧展开、用户侧徽章).
 			a.appendTurnMessage(ctx, provider.Message{
 				Role: provider.RoleUser, Origin: provider.MessageOriginUser,
 				Content: a.withTurnPreferences(midTurnSteerMessage(payload.Text)), RawContent: payload.Text,
 				Images: payload.Images, CreatedAt: steerAt, ID: steerMessageID,
+				SteerDisplay: payload.steerDisplay(),
 			})
 
 			a.logSteerCacheKeyAfter(steerKeyBefore)
-			a.svc.sink.Emit(event.Event{Kind: event.Steer, Text: payload.Text, ItemID: itemID, MessageID: steerMessageID, At: steerAt})
+			// tl2680: the event keeps the user-side slash face — the SteerCard
+			// badge extractor's input contract and task 723's consume pairing
+			// both compare against the queued display.
+			a.svc.sink.Emit(event.Event{Kind: event.Steer, Text: payload.steerDisplay(), ItemID: itemID, MessageID: steerMessageID, At: steerAt})
 			// tl1514 验收④: a fresh steer is the direction change the user just
 			// asked for. The loop breaker's counting restarts here and its
 			// threshold tightens to the ≤2-boundary window: if the next two tool

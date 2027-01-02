@@ -22,7 +22,6 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -2254,52 +2253,7 @@ type preparedInvocationTurn struct {
 }
 
 func (c *Controller) prepareInvocationTurn(input string, requests []InvocationRequest) (preparedInvocationTurn, error) {
-	ordered := append([]InvocationRequest(nil), requests...)
-	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].Offset < ordered[j].Offset })
-	inline := make([]skill.Skill, 0, len(ordered))
-	subagents := make([]skill.Skill, 0, len(ordered))
-	visible := c.skills.slashList()
-	for _, request := range ordered {
-		sk, ok := skill.ResolveSlashSkill(visible, request.Name)
-		if !ok {
-			return preparedInvocationTurn{}, fmt.Errorf("unknown invocation: /%s", strings.TrimSpace(request.Name))
-		}
-		if request.skillOrigin != "" && request.skillOrigin != skillOriginDigest(sk) {
-			return preparedInvocationTurn{}, fmt.Errorf("skill source changed for /%s, submit a new invocation", sk.SlashName())
-		}
-		kind := "skill"
-		if sk.RunAs == skill.RunSubagent {
-			kind = "subagent"
-		}
-		if strings.TrimSpace(request.Kind) != "" && request.Kind != kind {
-			return preparedInvocationTurn{}, fmt.Errorf("invocation /%s is %s, not %s", sk.SlashName(), kind, request.Kind)
-		}
-		if sk.RunAs == skill.RunSubagent {
-			subagents = append(subagents, sk)
-		} else {
-			inline = append(inline, sk)
-		}
-	}
-
-	parts := make([]string, 0, len(inline)+1)
-	for _, sk := range inline {
-		// Task 402 (upstream #11145/#11149): composer chips are a mid-message
-		// skill invocation channel that already preserves the surrounding text
-		// as the user's input. Render through the same pinned form as the
-		// run_skill tool and the typed "/name args" path (task 395) so all
-		// three entry points produce byte-identical products.
-		parts = append(parts, c.skills.renderPinned(sk, ""))
-	}
-	if strings.TrimSpace(input) != "" {
-		parts = append(parts, input)
-	}
-	composed := strings.Join(parts, "\n\n")
-	if strings.TrimSpace(input) == "" {
-		if len(subagents) > 0 {
-			return preparedInvocationTurn{}, fmt.Errorf("subagent invocation requires a task")
-		}
-	}
-	return preparedInvocationTurn{composed: composed, inline: inline, subagents: subagents}, nil
+	return c.skills.prepareInvocationComposition(input, requests)
 }
 
 func (c *Controller) runPreparedInvocationTurn(

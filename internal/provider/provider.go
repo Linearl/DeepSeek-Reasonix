@@ -142,6 +142,10 @@ type Message struct {
 	// PresentedFiles is trusted, versioned host metadata for explicit file deliverables.
 	// It carries no bytes or auth tokens; hosts revalidate on access.
 	PresentedFiles *PresentedFilesMetadata `json:"presented_files,omitempty"`
+	// SteerDisplay (tl2680) is the user-authored slash face of a mid-turn steer
+	// whose persisted body is the model-side composition. Local UI metadata
+	// like CreatedAt/Edited — projection strips it, never reaches the wire.
+	SteerDisplay string `json:"steer_display,omitempty"`
 }
 
 // PresentedFile identifies a user-facing file deliverable without file bytes.
