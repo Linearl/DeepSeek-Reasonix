@@ -12,7 +12,7 @@
     "marker": 0,
     "narrative": 188,
     "struct-state": 227,
-    "test-file-size": 25044
+    "test-file-size": 24984
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -5270,9 +5270,6 @@
     },
     "internal/control/inbox_user_input_test.go": {
       "essay": 5
-    },
-    "internal/control/input_test.go": {
-      "test-file-size": 60
     },
     "internal/control/interrupted_auto_resume.go": {
       "essay": 35
