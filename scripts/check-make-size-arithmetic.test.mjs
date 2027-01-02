@@ -1,6 +1,6 @@
 // check-make-size-arithmetic 冒烟测（node --test scripts/check-make-size-arithmetic.test.mjs；tl2210 P2）。
 // 破坏即红双向（只测正向等于没测）：
-//   ① 真实仓库根 CLI → 绿（46 处红档全在基线，零误报）
+//   ① 真实仓库根 CLI → 绿（43 处红档全在基线，零误报）
 //   ② 合成 make([]byte, len(x)+1) 不在基线 → 必须红（命中即红主路径）
 //   ③ make([]byte, 0, len(x)+1) cap-hint 形态 → 不误杀（10-05 批实证有效形态）
 //   ④ 基线缺失/乱序 → 必须红（fail-closed，govulncheck 形态）
@@ -41,7 +41,7 @@ function writeBaseline(root, entries, raw = null) {
 test("① 真实仓库根 CLI → 绿：红档全部登记在基线（零误报）", () => {
   const run = spawnSync(process.execPath, [scriptPath], { cwd: repoRoot, encoding: "utf8" });
   assert.equal(run.status, 0, `CLI should pass with the registered baseline; output: ${run.stdout}${run.stderr}`);
-  assert.match(run.stdout, /clean: 46 exact-size arithmetic hit/, "green run must report the clean line");
+  assert.match(run.stdout, /clean: 43 exact-size arithmetic hit/, "green run must report the clean line");
   assert.ok(!run.stdout.includes("UNREGISTERED"), "green run must not report unregistered hits");
 });
 

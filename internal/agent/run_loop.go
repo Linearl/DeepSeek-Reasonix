@@ -185,7 +185,7 @@ func (a *Agent) beginRunTurn(ctx context.Context, input string, pinned pinnedRev
 	// submissions) suppresses this frame as a duplicate transition, its own
 	// admission frame carries the payload there.
 	startUserMessage := &event.TurnUserMessage{
-		ID: turnUserMessageID, Role: "user", Content: rawContent, Timestamp: userCreatedAt,
+		ID: turnUserMessageID, Role: string(provider.RoleUser), Content: rawContent, Timestamp: userCreatedAt,
 	}
 	if strings.TrimSpace(rawContent) == "" {
 		startUserMessage = nil

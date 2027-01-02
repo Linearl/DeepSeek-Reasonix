@@ -95,11 +95,11 @@ const ENTRIES = [
   // ── 通道 A：正常回合提交（composer / bot bridge / ACP prompt / slash-skill）──
   {
     channel: "A 正常回合提交 desktop 面",
-    file: "desktop/turn_io_app.go",
+    file: "desktop/binds_turn.go",
     patterns: [
       "func (a *App) submitToTabResult(",
-      "SubmitDisplayWithResult(display, input)",
-      "ctrl.SubmitUserTurn(input, input)",
+      "submitter.SubmitDisplayWithResult(input, input)",
+      "c.SubmitUserTurn(input, input)",
     ],
   },
   {
@@ -107,7 +107,7 @@ const ENTRIES = [
     file: "internal/control/turn_orchestrator.go",
     patterns: [
       "func (o *turnOrchestrator) runOrchestratedTurn(",
-      "persistedUserTurn(input, firstNonEmpty(raw, task), images, nil, time.Now().UnixMilli())",
+      "persistedUserTurn(input, textutil.First(raw, task), images, nil, nil, time.Now().UnixMilli())",
     ],
   },
   {
@@ -137,14 +137,14 @@ const ENTRIES = [
     channel: "A/G persistedUserTurn 工厂（Origin=user 固定）",
     file: "internal/control/turn_message_origin.go",
     patterns: [
-      "func persistedUserTurn(content, raw string, images, audio []string, createdAt int64) provider.Message {",
+      "func persistedUserTurn(content, raw string, images, audio, video []string, createdAt int64) provider.Message {",
     ],
   },
 
   // ── 通道 B：steer（mid-turn 引导）──
   {
     channel: "B steer desktop 入口",
-    file: "desktop/turn_io_app.go",
+    file: "desktop/binds_turn.go",
     patterns: [
       "func (a *App) SteerForTab(",
       "steerer.TrySteer(text)",
@@ -215,7 +215,7 @@ const ENTRIES = [
     file: "internal/control/inbox_run.go",
     patterns: [
       "func (c *Controller) emitInboxUserInput(",
-      "Kind: event.UserInput, Text: display, ItemID: itemID, At: atMs",
+      "Kind: event.UserInput, Text: display, ItemID: itemID, MessageID: messageID, At: atMs, MergedSegments: mergedSegments",
       "func (c *Controller) submitPreparedInboxTurn(",
     ],
   },
@@ -235,26 +235,26 @@ const ENTRIES = [
   // ── 通道 D：后端直提通报（tl1643 / task734 wire 通报）──
   {
     channel: "D 后端直提通报发射器",
-    file: "desktop/turn_io_app.go",
+    file: "desktop/binds_turn.go",
     patterns: [
       "func (a *App) emitBackendSubmittedUserInput(",
-      "tab.sink.Emit(event.Event{Kind: event.UserInput, Text: display})",
+      "tab.Sink.Emit(event.Event{Kind: event.UserInput, Text: display})",
     ],
   },
   { channel: "D 自主更新重启恢复（resumeRosterSession ×3 通报）", file: "desktop/autonomous_update_resume.go", patterns: ["func (a *App) resumeRosterSession(", "a.emitBackendSubmittedUserInput(tabID, prompt)"] },
   { channel: "D 一键崩溃分析", file: "desktop/crash_analysis.go", patterns: ["a.emitBackendSubmittedUserInput(tabID, instruction)"] },
-  { channel: "D autopilot 恢复", file: "desktop/tabs.go", patterns: ["a.emitBackendSubmittedUserInput(id, autopilotResumePrompt)"] },
+  { channel: "D autopilot 恢复", file: "desktop/tabs.go", patterns: ["a.resumeRosterSession(tab, id, sessionRuntimeKey(sessionPath), autopilotResumePrompt, \"autopilot-goal\")"] },
 
   // ── 通道 E：心跳定时提交 ──
   {
     channel: "E 心跳回合提交（task1062 标记变体）",
-    file: "desktop/turn_io_app.go",
+    file: "desktop/binds_turn.go",
     patterns: [
       "func (a *App) submitHeartbeatTurnToTabWithSink(",
-      "ctrl.SubmitHeartbeatTurn(input, input)",
+      "c.SubmitHeartbeatTurn(input, input)",
     ],
   },
-  { channel: "E 心跳引擎调用", file: "desktop/heartbeat.go", patterns: ["e.app.submitHeartbeatTurnToTabWithSink(tabMeta.ID, prompt, botForwarder)"] },
+  { channel: "E 心跳引擎调用", file: "desktop/heartbeat.go", patterns: ["SubmitTurn:          app.submitHeartbeatTurnToTabWithSink"] },
   { channel: "E control 心跳回合入口", file: "internal/control/heartbeat_turn.go", patterns: ["func (c *Controller) SubmitHeartbeatTurn(input, display string) {"] },
 
   // ── 通道 F：host 引导（Origin=host 的 user 形态，仅落盘+历史重放渲染）──
@@ -272,18 +272,35 @@ const ENTRIES = [
       "func IsHostGeneratedUserMessage(msg provider.Message) bool {",
     ],
   },
-  { channel: "F 回信提醒（任务530）", file: "internal/agent/collab_reply_nudge.go", patterns: ["conversation.Add(HostGeneratedUserMessage(a.withTurnPreferences(collabReplyNudgeMessage(due))))"] },
+  { channel: "F 回信提醒（任务530）", file: "internal/agent/collab_reply_nudge.go", patterns: ["a.addHostGuidance(HostGeneratedUserMessage(a.withTurnPreferences(collabReplyNudgeMessage(due))))"] },
   { channel: "F 压缩指令", file: "internal/agent/compact.go", patterns: ["HostGeneratedUserMessage(compactionInstructionWithFocus(instructions))"] },
   { channel: "F 压缩截断标记（fold/slim/tailview/truncate 投影）", file: "internal/agent/compact_fold_input.go", patterns: ["HostGeneratedUserMessage(fmt.Sprintf(truncatedHistoryMarker, dropped))"] },
-  { channel: "F 反馈邀请（任务172 T1）", file: "internal/agent/feedback_nudge.go", patterns: ["conversation.Add(HostGeneratedUserMessage(a.withTurnPreferences(guidance)))"] },
-  { channel: "F 终局 nudge", file: "internal/agent/finalization.go", patterns: ["conversation.Add(HostGeneratedUserMessage(a.withTurnPreferences(cause.nudge(state, canSubmitPlan))))"] },
-  { channel: "F goal 边界 checkpoint", file: "internal/agent/goal_run_boundary.go", patterns: ["conversation.Add(HostGeneratedUserMessage(a.withTurnPreferences(checkpoint)))"] },
-  { channel: "F 读继续指令", file: "internal/agent/incomplete_read_runtime.go", patterns: ["conversation.Add(HostGeneratedUserMessage(a.withTurnPreferences(instruction)))"] },
-  { channel: "F reasoning-only 续答（tl-1166）", file: "internal/agent/reasoning_only_final.go", patterns: ["conversation.Add(HostGeneratedUserMessage(a.withTurnPreferences(reasoningOnlyContinuationMessage())))"] },
-  { channel: "F todo 续跑", file: "internal/agent/standard_todo_continuation.go", patterns: ["conversation.Add(HostGeneratedUserMessage(a.withTurnPreferences(standardTodoContinuationMessage())))"] },
+  { channel: "F 反馈邀请（任务172 T1）", file: "internal/agent/feedback_nudge.go", patterns: ["a.addHostGuidance(HostGeneratedUserMessage(a.withTurnPreferences(guidance)))"] },
+  { channel: "F 终局 nudge", file: "internal/agent/finalization.go", patterns: ["a.addHostGuidance(HostGeneratedUserMessage(a.withTurnPreferences(cause.nudge(state, canSubmitPlan))))"] },
+  { channel: "F goal 边界 checkpoint", file: "internal/agent/goal_run_boundary.go", patterns: ["a.addHostGuidance(HostGeneratedUserMessage(a.withTurnPreferences(checkpoint)))"] },
+  { channel: "F 读继续指令", file: "internal/agent/incomplete_read_runtime.go", patterns: ["a.addHostGuidance(HostGeneratedUserMessage(a.withTurnPreferences(instruction)))"] },
+  { channel: "F reasoning-only 续答（tl-1166）", file: "internal/agent/reasoning_only_final.go", patterns: ["a.addHostGuidance(HostGeneratedUserMessage(a.withTurnPreferences(reasoningOnlyContinuationMessage())))"] },
+  { channel: "F todo 续跑", file: "internal/agent/standard_todo_continuation.go", patterns: ["a.addHostGuidance(HostGeneratedUserMessage(a.withTurnPreferences(standardTodoContinuationMessage())))"] },
   { channel: "F turn context snapshot 构造", file: "internal/agent/session_context.go", patterns: ["return HostGeneratedUserMessage(snapshot.Content), true"] },
   { channel: "F pinned context revision 落盘（编码记录）", file: "internal/agent/pinned_context_revision.go", patterns: ["message := provider.Message{Role: provider.RoleUser, Origin: provider.MessageOriginHost, Content: string(encoded)}"] },
-  { channel: "F 压缩摘要投影包装", file: "internal/agent/projection.go", patterns: ["func formatSummaryMessage(summary string) provider.Message {"] },
+  { channel: "F 压缩摘要投影包装", file: "internal/agent/projection.go", patterns: ["func formatSummaryMessage(kind, summary string) provider.Message {"] },
+  {
+    channel: "F host 引导写入漏斗（tl1648x/tl1669：唯一写入口 appendTurnMessage）",
+    file: "internal/agent/host_guidance_gate.go",
+    patterns: [
+      "func (a *Agent) addHostGuidance(msg provider.Message) {",
+      "a.appendTurnMessage(nil, msg)",
+    ],
+  },
+  {
+    channel: "F 放弃线 user 转达（takeover 保全 relay，可见引导类）",
+    file: "internal/control/snapshot_takeover_preserve.go",
+    patterns: [
+      "func (o *takeoverPreserveOutcome) relayAbandonedUsers(",
+      "agent.HostGeneratedUserMessage(o.renderRelay(users))",
+      "c.executor.AppendTurnMessage(context.Background(), msg)",
+    ],
+  },
 
   // ── 通道 G：取消恢复转录重写 ──
   {
@@ -360,12 +377,14 @@ const HOST_FACTORY_FILES = new Set([
   "internal/agent/standard_todo_continuation.go",
   "internal/agent/tailview.go",
   "internal/agent/truncate.go",
+  "internal/agent/compact_ranges.go", // tl1992 rangesAppendRequest 请求构造（帧后丢弃零落盘，非转录注入）
+  "internal/control/snapshot_takeover_preserve.go", // takeover 保全 relay（经 AppendTurnMessage 规范写漏斗，channel-F 家族）
 ]);
 
 // ── R4：event.UserInput 事件面白名单 ──────────────────────────────────
 const USERINPUT_EVENT_FILES = new Set([
   "internal/control/inbox_run.go", // durable inbox 派发（任务580，ItemID+At）
-  "desktop/turn_io_app.go", // 后端直提通报（task734/tl1643）
+  "desktop/binds_turn.go", // 后端直提通报（task734/tl1643；tl995/D14 拆分自 turn_io_app.go 移入）
   "internal/eventwire/wire.go", // wire kind 名映射定义（非发射）
 ]);
 
@@ -415,7 +434,10 @@ let scannedTsFiles = tsFilesAll.length;
 
 for (const rel of tsFilesAll) {
   const content = readRepo(rel);
-  if (REDUCER_CASE_RE.test(content) && !REDUCER_CASE_FILES.has(rel)) {
+  // 注释里的 case 引用（交叉指位写法，如 `case "steer":2546`）不是 reducer 分叉；
+  // 只认代码形态（对齐 make-size 门「扫描前剥离注释」纪律）。
+  const codeOnly = content.split("\n").map((l) => l.replace(/\/\/.*$/, "")).join("\n");
+  if (REDUCER_CASE_RE.test(codeOnly) && !REDUCER_CASE_FILES.has(rel)) {
     failures.push(`reducer 分叉 :: ${rel} 含 case "user_input"/"steer" 但未登记（user 形态渲染订阅必须在 useController.ts）`);
   }
 }

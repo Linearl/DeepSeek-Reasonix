@@ -528,7 +528,7 @@ func (c *gatewayDecisionIdem) replay(key gatewayDecisionKey, d tabPassThroughDec
 			fmt.Sprintf("request %q was already decided by %s", d.requestID, entry.action))
 		return &resp
 	}
-	body := make(map[string]any, len(entry.body)+1)
+	body := make(map[string]any, len(entry.body))
 	for k, v := range entry.body {
 		body[k] = v
 	}

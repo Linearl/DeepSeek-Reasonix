@@ -428,11 +428,11 @@ func (m *chatTUI) collapseToolOutput(id, resultOutput string) {
 				lines := strings.Split(strings.TrimRight(full, "\n"), "\n")
 				total := len(lines)
 				if total > shellPreviewLines {
-					preview := make([]string, shellPreviewLines+1)
+					preview := make([]string, 0, shellPreviewLines+1)
 					for i := range shellPreviewLines {
-						preview[i] = dim(clampPlain(lines[i], m.width-len([]rune(connector))))
+						preview = append(preview, dim(clampPlain(lines[i], m.width-len([]rune(connector)))))
 					}
-					preview[shellPreviewLines] = dim(fmt.Sprintf("… %d more lines (Ctrl+B)", total-shellPreviewLines))
+					preview = append(preview, dim(fmt.Sprintf("… %d more lines (Ctrl+B)", total-shellPreviewLines)))
 					m.commitConnectorBlock(preview)
 				} else {
 					rendered := make([]string, total)
@@ -517,11 +517,11 @@ func (m *chatTUI) collapseShellSlot(id string, idx int, resultOutput string) {
 		lines := strings.Split(strings.TrimRight(full, "\n"), "\n")
 		total := len(lines)
 		if total > shellPreviewLines {
-			preview := make([]string, shellPreviewLines+1)
+			preview := make([]string, 0, shellPreviewLines+1)
 			for i := range shellPreviewLines {
-				preview[i] = dim(clampPlain(lines[i], m.width-len([]rune(connector))))
+				preview = append(preview, dim(clampPlain(lines[i], m.width-len([]rune(connector)))))
 			}
-			preview[shellPreviewLines] = dim(fmt.Sprintf("… %d more lines (Ctrl+B)", total-shellPreviewLines))
+			preview = append(preview, dim(fmt.Sprintf("… %d more lines (Ctrl+B)", total-shellPreviewLines)))
 			m.rewriteConnectorBlock(idx, preview)
 		} else {
 			rendered := make([]string, total)
@@ -567,11 +567,11 @@ func (m *chatTUI) toggleShellOutput() {
 		// Collapse back to preview.
 		m.shellExpanded[lastID] = false
 		if total > shellPreviewLines {
-			preview := make([]string, shellPreviewLines+1)
+			preview := make([]string, 0, shellPreviewLines+1)
 			for i := range shellPreviewLines {
-				preview[i] = dim(clampPlain(lines[i], innerW))
+				preview = append(preview, dim(clampPlain(lines[i], innerW)))
 			}
-			preview[shellPreviewLines] = dim(fmt.Sprintf("… %d more lines (Ctrl+B)", total-shellPreviewLines))
+			preview = append(preview, dim(fmt.Sprintf("… %d more lines (Ctrl+B)", total-shellPreviewLines)))
 			m.rewriteConnectorBlock(lastIdx, preview)
 		}
 	} else {

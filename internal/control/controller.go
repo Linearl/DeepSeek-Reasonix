@@ -1740,7 +1740,7 @@ func (c *Controller) spawnGuardedTurn(ctx context.Context, cancel context.Cancel
 			// chain (the optimistic row lives on the frontend), so the frame
 			// carries the identity only. The ledger record below is what the
 			// submit receipt reads back.
-			userMessage = &event.TurnUserMessage{ID: msgID, Role: "user"}
+			userMessage = &event.TurnUserMessage{ID: msgID, Role: string(provider.RoleUser)}
 		}
 		if ledger := c.turnEventLedger(); ledger != nil {
 			ledger.RecordMessageIDForPendingSubmission(msgID)
@@ -3603,7 +3603,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	// tl2644 (HEAD · window.askTimers): the timer tiers derive from the live
 	// window and land in the askMachine (issue #150) — a revoked window keeps
 	// neither the 477/109 waits nor the 806 auto-decide armed.
-	life := newAskLifecycle(c, questions)
+	life := newAskLifecycle(c, questions, window)
 	life.machine.noteTimers(window, reversibleAsk, explicitAskGranted)
 	defer life.finish()
 	if explicitAskGranted && autopilot && reversibleAsk {
@@ -4001,16 +4001,13 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				return answers, err
 			}
 			if expiry != "" {
-				// tl2644 (HEAD, re-expressed on the askLifecycle spine): a
-				// revoked window no longer decides for the user — loop back;
-				// the revoked case above flips this loop attended. The
-				// reply/ctx/owner races are re-checked inside decideForUser's
-				// life.endWait under the same resolver lock, so a persisted
-				// human answer still wins over the timer.
-				if !window.active() {
-					continue
+				// tl2644: a revoked window never decides for the user — the
+				// claim inside life.endWait re-checks it under the resolver
+				// lock and abandons (loop back; the revoked case above flips
+				// this loop attended) instead of deciding.
+				if answers, err := decideForUser(expiry); !errors.Is(err, errAskClaimAbandoned) {
+					return answers, err
 				}
-				return decideForUser(expiry)
 			}
 		}
 	}
@@ -4048,20 +4045,18 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 			timerView.arm(askTimer, askWait, time.Time{})
 			log.Printf("[ask-panel] high-risk ask takeover released; the autopilot window re-armed for %s (tl1408) turn=%s item=%s", askWait, turnID, id)
 		case <-askTimeout:
-			// tl2644 (HEAD, re-expressed on the askLifecycle spine): a
-			// revoked window must not decide for the user — loop back; the
-			// revoked case above parks this timer attended. The
-			// reply/ctx/owner races are re-checked inside life.endWait's
-			// claimPanel under the resolver lock, so a persisted human
-			// answer still wins over the timeout.
-			if !window.active() {
-				continue
-			}
+			// tl2644: a revoked window must not decide for the user —
+			// life.endWait's claimPanel re-checks it under the resolver lock
+			// and abandons (loop back; the revoked case above parks this timer
+			// attended); a persisted human answer still wins over the timeout.
 			decider := AskDeciderAutopilotTimeoutStop
 			if window.timeoutRefusal {
 				decider = AskDeciderAutopilotTimeoutRefusal
 			}
 			if answers, err, done := life.endWait(waitCtx, decider); done {
+				if errors.Is(err, errAskClaimAbandoned) {
+					continue
+				}
 				return answers, err
 			}
 			if decider == AskDeciderAutopilotTimeoutRefusal {

@@ -1555,7 +1555,7 @@ func (a *App) TestProviderModel(p ProviderView, model, key string) error {
 	}
 	ctx, cancel := context.WithTimeout(a.reqCtx(), 20*time.Second)
 	defer cancel()
-	chunks, err := client.Stream(ctx, provider.Request{Messages: []provider.Message{{Role: "user", Content: "Reply with OK."}}, MaxTokens: 16})
+	chunks, err := client.Stream(ctx, provider.Request{Messages: []provider.Message{{Role: provider.RoleUser, Content: "Reply with OK."}}, MaxTokens: 16})
 	if err != nil {
 		return err
 	}
@@ -1610,7 +1610,7 @@ func (a *App) TestProviderModelTimed(p ProviderView, model, key string) Provider
 
 	started := time.Now()
 	chunks, err := client.Stream(ctx, provider.Request{
-		Messages:  []provider.Message{{Role: "user", Content: "Count from 1 to 20."}},
+		Messages:  []provider.Message{{Role: provider.RoleUser, Content: "Count from 1 to 20."}},
 		MaxTokens: 128,
 	})
 	if err != nil {
