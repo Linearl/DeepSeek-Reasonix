@@ -12,7 +12,7 @@
     "marker": 0,
     "narrative": 188,
     "struct-state": 227,
-    "test-file-size": 25044
+    "test-file-size": 19037
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -2422,8 +2422,7 @@
       "file-size": 36
     },
     "internal/acp/server_test.go": {
-      "essay": 1,
-      "test-file-size": 720
+      "essay": 1
     },
     "internal/acp/service.go": {
       "essay": 40,
@@ -4390,9 +4389,6 @@
     "internal/bot/gateway_lock_test.go": {
       "essay": 1
     },
-    "internal/bot/gateway_test.go": {
-      "test-file-size": 1219
-    },
     "internal/bot/project_index.go": {
       "file-size": 31
     },
@@ -5743,9 +5739,6 @@
       "essay": 30,
       "file-size": 925
     },
-    "internal/hook/hook_test.go": {
-      "test-file-size": 535
-    },
     "internal/hook/settings_args_test.go": {
       "essay": 4
     },
@@ -5789,9 +5782,11 @@
     "internal/installsource/install_source.go": {
       "essay": 2
     },
+    "internal/installsource/install_source_remote_test.go": {
+      "essay": 1
+    },
     "internal/installsource/install_source_test.go": {
-      "essay": 2,
-      "test-file-size": 1020
+      "essay": 1
     },
     "internal/installsource/mcp.go": {
       "essay": 1
@@ -5989,9 +5984,8 @@
       "file-size": 1095,
       "function-size": 19
     },
-    "internal/plugin/plugin_test.go": {
-      "essay": 4,
-      "test-file-size": 285
+    "internal/plugin/plugin_start_policy_test.go": {
+      "essay": 4
     },
     "internal/plugin/registration_scope.go": {
       "essay": 2
@@ -6108,9 +6102,6 @@
       "function-size": 298,
       "struct-state": 13
     },
-    "internal/provider/openai/openai_test.go": {
-      "test-file-size": 1272
-    },
     "internal/provider/openai/realcache_test.go": {
       "essay": 2
     },
@@ -6183,9 +6174,6 @@
       "complexity": 2,
       "essay": 4,
       "file-size": 685
-    },
-    "internal/recovery/gate_test.go": {
-      "test-file-size": 46
     },
     "internal/recovery/rules.go": {
       "complexity": 19,
@@ -6304,9 +6292,6 @@
     "internal/repair/update_legacy.go": {
       "complexity": 1,
       "essay": 1
-    },
-    "internal/repair/update_test.go": {
-      "test-file-size": 910
     },
     "internal/rules/rules.go": {
       "essay": 4
