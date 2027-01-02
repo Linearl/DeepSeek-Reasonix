@@ -122,6 +122,15 @@ func NewApp() *App {
 			"detail": detail,
 		})
 	})
+	// tl2670: 组织投影版本不识别 fail-open 的一次性用户告知。探测点在存盘
+	// 路径（无 App），经包级钩子转 runtime 事件；a.ctx 为空（headless/测试）
+	// 时静默——降级本身不依赖本通知。
+	SetProjectOrganizationVersionDegradedNotifier(func() {
+		if a.ctx == nil {
+			return
+		}
+		tabcore.RuntimeEventsEmitFallback(a.ctx, projectOrgVersionDegradedEvent, nil)
+	})
 	a.RemoteWindowOwnerID = newRemoteWindowOwnerID()
 	a.desktopShell.trayState = "probing"
 	a.webView2Recovery = newWebView2RecoveryCoordinator(a)

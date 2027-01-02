@@ -2,7 +2,7 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -166,7 +166,11 @@ func saveProjectOrganizationFile(f desktopProjectFile) error {
 			Version int `json:"version"`
 		}
 		if json.Unmarshal(existing, &header) == nil && header.Version > desktopProjectOrganizationVersion {
-			return fmt.Errorf("project organization version %d is newer than supported version %d", header.Version, desktopProjectOrganizationVersion)
+			// tl2670 fail-open：跳过重写（v2 字节原样保留），WARN 按路径去重
+			// 一次，返回 nil 让调用方继续——拒写会沿 registerTopic 链把新
+			// topic 挡在侧边栏索引外（#155）。分组是增强，会话显示是核心。
+			noteProjectOrganizationNewerVersion(path, header.Version)
+			return nil
 		}
 	}
 	b, err := json.MarshalIndent(organizationFromProjectsFile(f), "", "  ")
@@ -174,4 +178,51 @@ func saveProjectOrganizationFile(f desktopProjectFile) error {
 		return err
 	}
 	return fileutil.AtomicWriteFile(path, b, 0o644)
+}
+
+// tl2670: 降级告知面。版本不识别属用户可见的状态变化（分组回退基础模式），
+// 但探测点在无 App/无 tab 的存盘路径里，故经包级 notifier 钩子（App 启动时
+// 注册，headless/测试进程保持 nil——降级照常执行，只省 toast）走到 Wails
+// runtime 事件通道，前端转一次性 info toast。与 ask:background 提醒同族
+// （runtime UI hint，不进 per-tab reducer），与 takeoverPromptSink 同款
+// 包级钩子注册法。
+const projectOrgVersionDegradedEvent = "app:project-org-degraded"
+
+var (
+	projectOrgVersionMu       sync.Mutex
+	projectOrgVersionWarned   = map[string]bool{}
+	projectOrgVersionNoticed  bool
+	projectOrgVersionNotifier func()
+)
+
+// SetProjectOrganizationVersionDegradedNotifier installs the App-owned emitter
+// for the one-shot "newer organization data" notice. Call once at startup; a
+// nil notifier keeps the degrade log-only (headless/test processes).
+func SetProjectOrganizationVersionDegradedNotifier(fn func()) {
+	projectOrgVersionMu.Lock()
+	projectOrgVersionNotifier = fn
+	projectOrgVersionMu.Unlock()
+}
+
+// noteProjectOrganizationNewerVersion records one unrecognized-version hit:
+// the WARN is deduped per file path (repeat saves must not spam the log), and
+// the user notice fires at most once per process regardless of how many
+// distinct paths degrade.
+func noteProjectOrganizationNewerVersion(path string, version int) {
+	projectOrgVersionMu.Lock()
+	firstWarn := !projectOrgVersionWarned[path]
+	projectOrgVersionWarned[path] = true
+	fireNotice := firstWarn && !projectOrgVersionNoticed && projectOrgVersionNotifier != nil
+	if fireNotice {
+		projectOrgVersionNoticed = true
+	}
+	notify := projectOrgVersionNotifier
+	projectOrgVersionMu.Unlock()
+	if firstWarn {
+		slog.Warn("desktop: project organization file version is newer than supported; keeping it untouched and running without its groups",
+			"path", path, "version", version, "supported", desktopProjectOrganizationVersion)
+	}
+	if fireNotice && notify != nil {
+		notify()
+	}
 }

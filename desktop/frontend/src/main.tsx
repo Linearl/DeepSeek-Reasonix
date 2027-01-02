@@ -13,6 +13,7 @@ import { installHangAnalysisWatch } from "./lib/hangPrompt";
 import { installPendingCrashAnalysisEntry } from "./lib/pendingCrashEntry";
 import { LocaleProvider, preloadDetectedLocale } from "./lib/i18n";
 import { ToastProvider } from "./lib/toast";
+import { ProjectOrgDegradeNotice } from "./components/ProjectOrgDegradeNotice";
 import { initFontFamily } from "./lib/fontFamily";
 import { initTextSize } from "./lib/textSize";
 import { initTypographyPreferences } from "./lib/typographyPreferences";
@@ -178,6 +179,10 @@ async function mountApp() {
       <ErrorBoundary>
         <LocaleProvider>
           <ToastProvider>
+            {/* tl2670: 组织投影版本不识别 fail-open 的一次性告知（info toast，
+                Go 侧已按进程去重，组件内 ref 闸只兜 StrictMode 双跑/重放）。
+                挂入口而非 App——进程生命周期常驻，与 toast 面同处一个 provider。 */}
+            <ProjectOrgDegradeNotice />
             <App />
           </ToastProvider>
         </LocaleProvider>

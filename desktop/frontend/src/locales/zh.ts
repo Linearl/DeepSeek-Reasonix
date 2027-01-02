@@ -1958,6 +1958,8 @@ export const zh: Record<DictKey, string> = {
   "ask.justChatDesc": "提交空回答并继续对话。",
   "ask.skipQuestion": "跳过本题",
   "ask.bgToast": "另一个标签页有问待答",
+  // tl2670：组织投影版本不识别 fail-open 的一次性告知。
+  "notice.projectOrgVersionDegraded": "检测到新版分组数据，已按基础模式运行；会话与记录不受影响",
 
   // 清空上下文确认
   "clearContext.title": "清空当前上下文",
