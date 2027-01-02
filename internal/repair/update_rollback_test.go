@@ -23,9 +23,7 @@ func TestFileUpdateRollbackCompensatesOnPartialFailure(t *testing.T) {
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
 	added := filepath.Join(dir, "reasonix-update-helper.exe")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	for path, content := range map[string]string{target: "old-desktop", guard: "old-guard"} {
 		if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
 			t.Fatal(err)
@@ -107,9 +105,7 @@ func TestFileUpdateRollbackRejectsStageChangedDuringPublish(t *testing.T) {
 	}
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	if err := os.WriteFile(target, []byte("old"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -150,9 +146,7 @@ func TestFileUpdateRollbackPreservesAsideReplacedBeforeCleanup(t *testing.T) {
 	}
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	if err := os.WriteFile(target, []byte("old"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -194,9 +188,7 @@ func TestFileUpdateRollbackCompensationPreservesRecreatedTarget(t *testing.T) {
 	}
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	for path, content := range map[string]string{target: "old-desktop", guard: "old-guard"} {
 		if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
 			t.Fatal(err)
@@ -249,9 +241,7 @@ func TestFileUpdateRollbackRetryPreservesRetainedNewBinary(t *testing.T) {
 	}
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	for path, content := range map[string]string{target: "old-desktop", guard: "old-guard"} {
 		if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
 			t.Fatal(err)
@@ -325,9 +315,7 @@ func TestFileUpdateRollbackRechecksWholeReleaseUnitBeforeCommit(t *testing.T) {
 	}
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	for path, body := range map[string]string{target: "old-desktop", guard: "old-guard"} {
 		if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
 			t.Fatal(err)
@@ -388,9 +376,7 @@ func TestRollbackReportsPendingCleanupFailureAndRemainsRetryable(t *testing.T) {
 	}
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	if err := os.WriteFile(target, []byte("old"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -438,9 +424,7 @@ func TestFileUpdateRollbackStageFailureLeavesInstallUntouched(t *testing.T) {
 	}
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	for path, content := range map[string]string{target: "old-desktop", guard: "old-guard"} {
 		if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
 			t.Fatal(err)
@@ -493,9 +477,7 @@ func TestPrepareFileUpdateDoesNotOverwriteLegacyBackupName(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	if err := os.WriteFile(target, []byte("old"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -529,9 +511,7 @@ func TestFileUpdateRollbackBypassesAndPreservesCrashedStage(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	if err := os.WriteFile(target, []byte("old"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -568,9 +548,7 @@ func TestRecordClaimedFileUpdateInstalledKeepsPendingPublicDuringSidecarCommit(t
 	dir := t.TempDir()
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	if err := os.WriteFile(target, []byte("old"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -621,9 +599,7 @@ func TestMarkUpdateHealthyRechecksReleaseUnitAfterPendingDisplacement(t *testing
 	dir := t.TempDir()
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	if err := os.WriteFile(target, []byte("old"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -673,9 +649,7 @@ func TestMarkUpdateHealthyFailsClosedWhenPendingDisappearsBeforeCommit(t *testin
 	dir := t.TempDir()
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	if err := os.WriteFile(target, []byte("old"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -712,9 +686,7 @@ func TestFileUpdateRollbackRechecksReleaseUnitAfterPendingDisplacement(t *testin
 	dir := t.TempDir()
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	if err := os.WriteFile(target, []byte("old"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -754,9 +726,7 @@ func TestRollbackPendingUpdateDirectRejectsDriftWhileWaitingForTargetLock(t *tes
 	dir := t.TempDir()
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	if err := os.WriteFile(target, []byte("old"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -845,9 +815,7 @@ func TestFileUpdateRollbackPreservesLiveNodeWithoutInstalledOwnership(t *testing
 	dir := t.TempDir()
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	if err := os.WriteFile(target, []byte("old"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -878,9 +846,7 @@ func TestPublishClaimedFileUpdateMemberUsesCompareAndPublish(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	if err := os.WriteFile(target, []byte("old"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -914,9 +880,7 @@ func TestRecordClaimedFileUpdateInstalledRejectsDriftAfterPublish(t *testing.T) 
 	dir := t.TempDir()
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	if err := os.WriteFile(target, []byte("old"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -950,9 +914,7 @@ func TestRecordClaimedFileUpdateInstalledRequiresCompletePublishReceipts(t *test
 	dir := t.TempDir()
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	if err := os.WriteFile(target, []byte("old"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -987,9 +949,7 @@ func TestPublishClaimedFileUpdateMemberPreservesConcurrentRecreate(t *testing.T)
 	dir := t.TempDir()
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	if err := os.WriteFile(target, []byte("old"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -1028,9 +988,7 @@ func TestPublishClaimedFileUpdateMemberRestoresPreparedFileWhenStageSwapped(t *t
 	dir := t.TempDir()
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	if err := os.WriteFile(target, []byte("old"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -1094,9 +1052,7 @@ func TestPublishClaimedFileUpdateMemberRejectsSameContentStageSymlink(t *testing
 	dir := t.TempDir()
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	if err := os.WriteFile(target, []byte("old"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -1160,9 +1116,7 @@ func TestFileUpdateRollbackCleansInstalledNodeBoundToTransaction(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "reasonix-desktop")
 	guard := filepath.Join(dir, "reasonix-guard")
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return guard, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, guard)
 	if err := os.WriteFile(target, []byte("old"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -1203,9 +1157,7 @@ func TestAppBundleRollbackCleansReplacementBoundToStagingTree(t *testing.T) {
 	if err := os.WriteFile(exe, []byte("old"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	originalExecutable := repairExecutable
-	repairExecutable = func() (string, error) { return exe, nil }
-	t.Cleanup(func() { repairExecutable = originalExecutable })
+	stubRepairExecutable(t, exe)
 	staging, err := os.MkdirTemp("", "reasonix-mac-update-*")
 	if err != nil {
 		t.Fatal(err)
