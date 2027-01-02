@@ -2180,15 +2180,19 @@ type HistoryMessage struct {
 	Archive   string                  `json:"archive,omitempty"`
 	// tl1648: compaction-card failure face (archived Done with outcome=failed).
 	// Omitted when absent so older archived rows decode unchanged.
-	Failed           bool                             `json:"failed,omitempty"`
-	Attempt          int                              `json:"attempt,omitempty"`
-	Reason           string                           `json:"reason,omitempty"`
-	FoldInstalled    bool                             `json:"foldInstalled,omitempty"`
-	LastSuccessAt    int64                            `json:"lastSuccessAt,omitempty"`
-	DecisionReceipt  *provider.DecisionReceipt        `json:"decisionReceipt,omitempty"`
-	Readiness        *event.FinalReadiness            `json:"readiness,omitempty"`
-	ReadPause        *provider.ReadPause              `json:"readPause,omitempty"`
-	ReadCompletion   *provider.ReadCompletion         `json:"readCompletion,omitempty"`
+	Failed          bool                      `json:"failed,omitempty"`
+	Attempt         int                       `json:"attempt,omitempty"`
+	Reason          string                    `json:"reason,omitempty"`
+	FoldInstalled   bool                      `json:"foldInstalled,omitempty"`
+	LastSuccessAt   int64                     `json:"lastSuccessAt,omitempty"`
+	DecisionReceipt *provider.DecisionReceipt `json:"decisionReceipt,omitempty"`
+	Readiness       *event.FinalReadiness     `json:"readiness,omitempty"`
+	ReadPause       *provider.ReadPause       `json:"readPause,omitempty"`
+	ReadCompletion  *provider.ReadCompletion  `json:"readCompletion,omitempty"`
+	// AskRecord (tl2498) is one durable ask question/answer row. The question
+	// and the final answer each map to their own row, correlated by the
+	// record's ask id, so a reloaded transcript can rebuild the ask card.
+	AskRecord        *provider.AskRecord              `json:"askRecord,omitempty"`
 	ProtocolRecovery *provider.ProtocolRecoveryAction `json:"protocolRecovery,omitempty"`
 	Diagnostic       *provider.FailureDiagnostic      `json:"diagnostic,omitempty"`
 	ServerSearch     []provider.ServerSearchCall      `json:"serverSearch,omitempty"`

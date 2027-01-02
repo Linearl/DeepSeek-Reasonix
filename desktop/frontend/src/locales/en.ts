@@ -5776,6 +5776,8 @@ export const en = {
   "notice.hostProtocolHint": "Host protocol message — click to expand or collapse",
   "notice.decisionReceiptTitle": "Decision recorded",
   "notice.decisionReceiptTool": "Tool approval",
+  "notice.askQuestion": "Question",
+  "notice.askAnswer": "Answer",
   "notice.decisionReceiptAsk": "Question answered",
   "notice.decisionReceiptAskUnanswered": "Question unanswered",
   "notice.decisionReceiptPlan": "Plan decision",

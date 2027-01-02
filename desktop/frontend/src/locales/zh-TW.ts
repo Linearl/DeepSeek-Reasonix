@@ -4180,6 +4180,8 @@ export const zhTW: Record<DictKey, string> = {
   "notice.hostProtocolHint": "host 協議訊息，點擊展開/收起",
   "notice.decisionReceiptTitle": "已記錄決策",
   "notice.decisionReceiptTool": "工具核准",
+  "notice.askQuestion": "問題",
+  "notice.askAnswer": "回答",
   "notice.decisionReceiptAsk": "已回答問題",
   "notice.decisionReceiptAskUnanswered": "未答問題",
   "notice.decisionReceiptPlan": "計畫決策",

@@ -3635,6 +3635,14 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 		// Esc), stamps the wait window into the ledger (task 732) and
 		// surfaces the initiated approval-mail (tl2081) before waiting.
 		if answers, err := life.forward(ctx, delegate, route); err == nil {
+			// tl2498: a delegate-adopted answer still lands in this session's
+			// transcript — question and answer rows, ask-id paired, like any
+			// local panel decision.
+			outcome := "answered"
+			if !askAnswersHaveSelection(answers) {
+				outcome = "dismissed"
+			}
+			c.recordAskTranscriptRows("", questions, outcome, answers)
 			return answers, nil
 		}
 	}
@@ -3672,6 +3680,9 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 		// Task 544 twin: the refusal is a host auto-answer, so a terminal stop
 		// later in the same turn can still be resumed.
 		c.markTurnAskAnswered(askDecisionSummary(questions, answers))
+		// tl2498: a refused ask is still a first-class transcript event — the
+		// question row plus a final answer row naming the refusal.
+		c.recordAskTranscriptRows("", questions, "refused", answers)
 		return answers, nil
 	}
 
@@ -4226,7 +4237,7 @@ func (c *Controller) answerQuestionCheckedLocked(id string, answers []event.AskA
 			}
 		}
 		// Skipping a live turn is recorded by the cancelled waiter as unanswered.
-		c.recordAskFinalDecision(id, identity.TurnID, answers)
+		c.recordAskFinalDecision(id, identity.TurnID, pending.questions, answers)
 		c.recordAskDecisionReceipt(id, pending, answers)
 		if hasSelection {
 			// Task 544: a human answer counts as an answered ask of the
