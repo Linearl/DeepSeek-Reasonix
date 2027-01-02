@@ -12,7 +12,7 @@
     "marker": 0,
     "narrative": 188,
     "struct-state": 227,
-    "test-file-size": 25044
+    "test-file-size": 15066
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -4259,10 +4259,6 @@
     "internal/boot/boot_safe_mode_test.go": {
       "essay": 6
     },
-    "internal/boot/boot_test.go": {
-      "essay": 1,
-      "test-file-size": 3026
-    },
     "internal/boot/decision_patterns_prompt_test.go": {
       "essay": 7
     },
@@ -4524,8 +4520,7 @@
       "essay": 7
     },
     "internal/cli/chat_tui_test.go": {
-      "essay": 7,
-      "test-file-size": 2911
+      "essay": 7
     },
     "internal/cli/chat_tui_update.go": {
       "complexity": 225,
@@ -5122,8 +5117,7 @@
       "essay": 7
     },
     "internal/control/controller_test.go": {
-      "essay": 2,
-      "test-file-size": 3981
+      "essay": 1
     },
     "internal/control/decision_patterns_compact_tl2136_test.go": {
       "essay": 7
@@ -5270,9 +5264,6 @@
     },
     "internal/control/inbox_user_input_test.go": {
       "essay": 5
-    },
-    "internal/control/input_test.go": {
-      "test-file-size": 60
     },
     "internal/control/interrupted_auto_resume.go": {
       "essay": 35
@@ -7288,6 +7279,12 @@
     },
     "workers/crash-report/src/index.ts": {
       "file-size": 892
+    },
+    "internal/control/controller_snapshot_recovery_test.go": {
+      "essay": 1
+    },
+    "internal/boot/boot_migration_test.go": {
+      "essay": 1
     }
   }
 }
