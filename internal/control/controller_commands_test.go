@@ -59,11 +59,7 @@ func TestCommandsAtomicPointer(t *testing.T) {
 // preserved across the reload.
 func TestReloadCommandsFromFilesystem(t *testing.T) {
 	// Isolate HOME so CommandDirsForRoot does not pick up global .md command files.
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("AppData", filepath.Join(home, "AppData"))
+	isolateHome(t)
 
 	wsRoot := t.TempDir()
 	cmdDir := filepath.Join(wsRoot, ".reasonix", "commands")
@@ -157,11 +153,7 @@ func TestReloadCommandsFromFilesystem(t *testing.T) {
 // reloading causes the command to disappear from both Commands() and
 // CustomCommand(), while other commands remain intact.
 func TestReloadCommandsDeleteFile(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("AppData", filepath.Join(home, "AppData"))
+	isolateHome(t)
 
 	wsRoot := t.TempDir()
 	cmdDir := filepath.Join(wsRoot, ".reasonix", "commands")
@@ -212,11 +204,7 @@ func TestReloadCommandsDeleteFile(t *testing.T) {
 // ReloadCommands to return an error but does not prevent other valid commands
 // from loading.
 func TestReloadCommandsMalformedFile(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("AppData", filepath.Join(home, "AppData"))
+	isolateHome(t)
 
 	wsRoot := t.TempDir()
 	cmdDir := filepath.Join(wsRoot, ".reasonix", "commands")
@@ -264,11 +252,7 @@ func TestReloadCommandsMalformedFile(t *testing.T) {
 // (higher priority) wins. ConventionDirs = [".reasonix", ".agents", ".agent",
 // ".claude"], scanned in reverse, so .reasonix is highest priority.
 func TestReloadCommandsSameNameAcrossDirs(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("AppData", filepath.Join(home, "AppData"))
+	isolateHome(t)
 
 	wsRoot := t.TempDir()
 
@@ -314,11 +298,7 @@ func TestReloadCommandsSameNameAcrossDirs(t *testing.T) {
 }
 
 func TestReloadCommandsUsesCanonicalPluginNameAlongsideProjectShortName(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("AppData", filepath.Join(home, "AppData"))
+	home := isolateHome(t)
 	reasonixHome := filepath.Join(home, ".reasonix")
 	t.Setenv("REASONIX_HOME", reasonixHome)
 
@@ -374,11 +354,7 @@ func TestReloadCommandsUsesCanonicalPluginNameAlongsideProjectShortName(t *testi
 // reloading results in an empty Commands() slice, while the slash_command tool
 // still exists in the Registry (containing only Skills).
 func TestReloadCommandsEmptySet(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("AppData", filepath.Join(home, "AppData"))
+	isolateHome(t)
 
 	wsRoot := t.TempDir()
 	cmdDir := filepath.Join(wsRoot, ".reasonix", "commands")
@@ -437,11 +413,7 @@ func TestReloadCommandsEmptySet(t *testing.T) {
 // when the frontend submits "/reload-cmd" as raw input, Submit → managementNotice
 // handles it and emits a Notice event with the correct count.
 func TestReloadCommandsDesktopManagementNotice(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("AppData", filepath.Join(home, "AppData"))
+	isolateHome(t)
 
 	wsRoot := t.TempDir()
 	cmdDir := filepath.Join(wsRoot, ".reasonix", "commands")

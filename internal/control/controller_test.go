@@ -69,14 +69,23 @@ func TestResolvePlanDecisionRecordsDistinctOutcomes(t *testing.T) {
 	}
 }
 
-func isolateControlConfigHome(t *testing.T) string {
+// isolateHome points HOME and its platform siblings at a fresh temp dir so
+// user-scoped config and command dirs (CommandRootsForRoot's home/appdata
+// legs) cannot leak into a test.
+func isolateHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("REASONIX_CREDENTIALS_STORE", "file")
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("AppData", filepath.Join(home, "AppData"))
+	return home
+}
+
+func isolateControlConfigHome(t *testing.T) string {
+	t.Helper()
+	home := isolateHome(t)
+	t.Setenv("REASONIX_CREDENTIALS_STORE", "file")
 	t.Chdir(t.TempDir())
 	return home
 }

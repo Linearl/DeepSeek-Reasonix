@@ -458,13 +458,10 @@ func TestUnregisterMCPServerToolsBlocksLateSharedHostSwap(t *testing.T) {
 }
 
 func TestRemoveMCPServerRemovesUnconnectedLazyPlaceholder(t *testing.T) {
-	isolateControlConfigHome(t)
-	dir := t.TempDir()
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	home := isolateHome(t)
+	t.Setenv("REASONIX_CREDENTIALS_STORE", "file")
 	t.Setenv("AppData", filepath.Join(home, "AppData", "Roaming"))
+	dir := t.TempDir()
 	t.Chdir(dir)
 	if err := os.WriteFile("reasonix.toml", []byte(`
 [[plugins]]
