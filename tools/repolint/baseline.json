@@ -12,7 +12,7 @@
     "marker": 0,
     "narrative": 188,
     "struct-state": 227,
-    "test-file-size": 25044
+    "test-file-size": 21474
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -2895,8 +2895,7 @@
     },
     "internal/agent/extensions_test.go": {
       "essay": 4,
-      "narrative": 1,
-      "test-file-size": 273
+      "narrative": 1
     },
     "internal/agent/feedback_inbox_selfheal_tl2081_test.go": {
       "essay": 4
@@ -3493,12 +3492,14 @@
     "internal/agent/save_session_graph_cache.go": {
       "essay": 16
     },
+    "internal/agent/save_snapshot_test.go": {
+      "essay": 1
+    },
     "internal/agent/save_takeover.go": {
       "essay": 33
     },
     "internal/agent/save_test.go": {
-      "essay": 12,
-      "test-file-size": 667
+      "essay": 11
     },
     "internal/agent/save_tool_checkpoint.go": {
       "essay": 6
@@ -4207,9 +4208,6 @@
     "internal/agent/usecapability_search.go": {
       "essay": 3
     },
-    "internal/agent/usecapability_test.go": {
-      "test-file-size": 302
-    },
     "internal/agent/write_access.go": {
       "essay": 3
     },
@@ -4767,9 +4765,6 @@
     "internal/config/autopilot_render_test.go": {
       "essay": 1
     },
-    "internal/config/backfill_test.go": {
-      "test-file-size": 478
-    },
     "internal/config/beacon_telemetry_tl1998_test.go": {
       "essay": 1
     },
@@ -4816,9 +4811,6 @@
       "essay": 16,
       "file-size": 3766,
       "narrative": 1
-    },
-    "internal/config/edit_test.go": {
-      "test-file-size": 1762
     },
     "internal/config/effort.go": {
       "complexity": 8,
@@ -4937,8 +4929,7 @@
       "essay": 3
     },
     "internal/config/render_test.go": {
-      "essay": 1,
-      "test-file-size": 88
+      "essay": 1
     },
     "internal/config/retry_budget_1056_test.go": {
       "essay": 1
