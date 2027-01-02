@@ -652,7 +652,7 @@ func (s *Session) saveLockedInner(path string, mode sessionSaveMode) error {
 		displayModelCurrent := false
 		switch {
 		case logSize == 0:
-			if err := appendSessionReplaceEvent(path, msgs, digest, decision.revision, "snapshot"); err != nil {
+			if err := appendSessionReplaceEventSeeded(path, msgs, digest, decision.revision, "snapshot"); err != nil {
 				return err
 			}
 			displayModelCurrent, err = appendSessionDisplayReadModel(path, msgs, decision.appendFrom, decision.revision)
@@ -660,7 +660,7 @@ func (s *Session) saveLockedInner(path string, mode sessionSaveMode) error {
 			// Task 193 long fix: the event index shows the replay record caps are
 			// close; fold history now (msgs are already in memory) so a live turn
 			// never pushes the log past the replay gate and freezes the session.
-			if err := compactSessionEventLog(path, msgs, digest, decision.revision, "compact-records"); err != nil {
+			if err := compactSessionEventLogSeeded(path, msgs, digest, decision.revision, "compact-records"); err != nil {
 				return err
 			}
 			// The fold already replaced the log atomically. Only the
@@ -718,11 +718,11 @@ func (s *Session) saveLockedInner(path string, mode sessionSaveMode) error {
 	case mode == sessionSaveRewriteCompact:
 		// Maintenance rewrites compact even a short log so redacted or otherwise
 		// removed bytes do not remain recoverable in historical WAL records.
-		if err := compactSessionEventLog(path, msgs, digest, baseRevision, reason); err != nil {
+		if err := compactSessionEventLogSeeded(path, msgs, digest, baseRevision, reason); err != nil {
 			return err
 		}
 	case repairLog, sessionEventLogOversized(path, logSize, contentBytes):
-		if err := compactSessionEventLog(path, msgs, digest, baseRevision, reason); err != nil {
+		if err := compactSessionEventLogSeeded(path, msgs, digest, baseRevision, reason); err != nil {
 			return err
 		}
 		// tl 1285: the gate's probe ladder trusts measurements, not estimates —
@@ -730,7 +730,7 @@ func (s *Session) saveLockedInner(path string, mode sessionSaveMode) error {
 		// log clears the strike count and a no-gain probe counts one.
 		noteSessionFoldOutcome(path, logSize, sessionEventLogSize(path))
 	default:
-		if err := appendSessionReplaceEvent(path, msgs, digest, baseRevision, reason); err != nil {
+		if err := appendSessionReplaceEventSeeded(path, msgs, digest, baseRevision, reason); err != nil {
 			return err
 		}
 	}
