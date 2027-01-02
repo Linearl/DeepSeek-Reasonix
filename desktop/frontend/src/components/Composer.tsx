@@ -3,6 +3,7 @@ import { turnHeartbeatSeconds } from "../lib/workStatus";
 import { labFlagEnabled, onLabFlagsChange } from "../lib/labFlags";
 import { useStopButton } from "../lib/useStopButton";
 import { useRuntimeSession } from "../lib/useRuntimeState";
+import { selectCascadeWaitStall } from "../lib/runtimeStateStore";
 import {
   stopButtonTier,
   stopButtonLabelSpec,
@@ -627,6 +628,14 @@ function fmtElapsed(ms: number, t: Translator): string {
   return formatDurationLabel(Math.floor(ms / 1000), t);
 }
 
+// tl2671: the cascade-wait strip's elapsed grain — minute grain on purpose: the
+// wait is bounded at ~10 min (DefaultCascadeAskWait), a stopwatch invites
+// misreading a bounded delegation as a hang.
+function fmtCascadeWaitElapsed(ms: number, t: Translator): string {
+  const minutes = Math.floor(ms / 60_000);
+  return minutes >= 1 ? t("composer.cascadeWaitElapsedMinutes", { n: minutes }) : t("composer.cascadeWaitElapsedUnder");
+}
+
 // --- past:chats hover preview helpers (PR-C2) ---
 // Pure formatting helpers used by the past:chats list tooltip. They never read
 // from disk, never call PreviewSession — they only shape the data that already
@@ -1165,6 +1174,24 @@ export function Composer({
   const runtimeState = useRuntimeSession(tabId, inboxSessionPath);
   // The host and the projection can observe the same turn at different times.
   if (runtimeState.known && runtimeState.running) running = true;
+  // tl2671: waiting_user WITHOUT a pending prompt = blocked on the task
+  // source's approval with no panel to answer (markCascadeWaitBegin skips the
+  // live stream; this snapshot gate is the only local signal — tl2521 A-3).
+  // Clears itself when the turn leaves waiting_user — no sticky residue.
+  // unknown/finishing never light it (stale data must not assert a live wait);
+  // elapsed counts from local detection, so the copy says "elapsed", not "since".
+  const cascadeWaitActive = !runtimeState.unknown && !runtimeState.finishing && selectCascadeWaitStall(runtimeState.state);
+  const [cascadeWaitSince, setCascadeWaitSince] = useState(0);
+  const [, setCascadeWaitTick] = useState(0);
+  useEffect(() => {
+    if (!cascadeWaitActive) { setCascadeWaitSince(0); return; }
+    setCascadeWaitSince((since) => since || Date.now());
+    const timer = window.setInterval(() => setCascadeWaitTick((tick) => tick + 1), 30_000);
+    return () => window.clearInterval(timer);
+  }, [cascadeWaitActive]);
+  const cascadeWaitElapsedText = cascadeWaitActive
+    ? fmtCascadeWaitElapsed(Date.now() - (cascadeWaitSince || Date.now()), t)
+    : "";
   const pendingKey = followupSessionKey(inboxSessionPath, inboxHostId, inboxWorkspace);
   const { stopTurn, stopView, stopRunning, stopKey, isStopSettling, beginStop } = useStopButton({
     target: JSON.stringify([tabId, pendingKey || draftKey]), turnId, running, turnDoneAt, lastTurnDoneAt,
@@ -7045,6 +7072,14 @@ export function Composer({
           >
             {t("composer.guidanceCancelEdit")}
           </button>
+        </div>
+      )}
+      {cascadeWaitActive && (
+        // tl2671: guidance-banner class reused verbatim (same strip shape, zero new CSS); testid = harness handle.
+        <div className="composer-guidance-edit-banner" role="status" aria-live="polite" data-testid="composer-cascade-wait-banner">
+          <span className="composer-guidance-edit-banner__label">
+            {t("composer.cascadeWaitBanner", { elapsed: cascadeWaitElapsedText })}
+          </span>
         </div>
       )}
       {pendingGuidance.length > 0 && (

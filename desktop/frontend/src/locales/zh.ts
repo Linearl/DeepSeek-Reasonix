@@ -1407,6 +1407,14 @@ export const zh: Record<DictKey, string> = {
   "composer.guidanceBatchDismiss": "丢弃 {n} 条",
   "composer.guidanceDragHint": "按住拖拽排序",
   "composer.guidanceEditingBanner": "正在编辑待处理引导 {n} —— 发送即保存，Esc 取消",
+  // tl2671：级联等待的 composer 状态条。本轮被上级会话（task source）的审批
+  // 卡住且无面板可答（controller 不持有 pending prompt），这条状态条是唯一
+  // 说明「在等什么、等多久、可以先干嘛」的面。约 10 分钟上限与
+  // DefaultCascadeAskWait（internal/control/ask_route.go，值源
+  // internal/agent/ask_risk.go）口径一致；env 调小时文案偏保守，不会误导。
+  "composer.cascadeWaitBanner": "正在等待上级会话审批 · 已等待 {elapsed}（最长约 10 分钟）。可先做别的；按 Esc 或停止可取消本轮。",
+  "composer.cascadeWaitElapsedMinutes": "{n} 分钟",
+  "composer.cascadeWaitElapsedUnder": "不到 1 分钟",
   "composer.parkedStartupDraftBanner": "检测到一份未发送的草稿已暂存",
   "composer.parkedDraftReclaim": "找回",
   "composer.parkedDraftDiscard": "忽略",
@@ -5871,6 +5879,10 @@ export const zh: Record<DictKey, string> = {
   // tl1707（外部 issue #103）：模型把工具调用标记当普通文本输出，工具未被执行。
   "notice.malformedToolCall": "模型输出的工具调用格式异常（调用标记以普通文本混入，未走结构化通道），相关工具未被执行。",
   "notice.malformedToolCallRetry": "已要求模型通过结构化通道重发该工具调用（仅重发一次）。",
+  // tl2671：cascade_ask_wait 审计 notice（markCascadeWaitBegin——级联等待刻意
+  // 不推 live stream 时唯一发布的可见行）。说清在等谁、有界时长、可取消——
+  // tl2521 A-3「静默等待」故障面的对话流半边。
+  "notice.cascadeAskWait": "提问已转交上级会话审批，本轮暂停等待其决定（有界等待，最长约 10 分钟）。期间可先做别的；按 Esc 或停止本轮可取消等待。",
   "notice.executorHandoff": "助手尚未执行必要操作，已要求它使用相应工具。",
   "notice.toolBudget": "工具调用轮数已达上限，已要求助手总结当前进展。",
   "notice.promptQueued": "有一个问题在等你先回答前面的提示。",
