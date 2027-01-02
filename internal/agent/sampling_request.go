@@ -246,6 +246,18 @@ func (a *Agent) buildSamplingRequestFrom(ctx context.Context, trigger string, me
 // request copy. Projection sidecars retain logical user-turn boundaries so
 // explicit range compression can continue to resolve anchors across calls.
 func (a *Agent) providerProjectionMessages(msgs []provider.Message) []provider.Message {
+	out, _ := a.providerProjectionMessagesChanged(msgs)
+	return out
+}
+
+// providerProjectionMessagesChanged is providerProjectionMessages that also
+// reports whether the projection changed the message set (replay repair,
+// reasoning stripping, role coalescing, converter transforms). tl2672 read
+// paths fail open on the flag: a changed view no longer matches the
+// per-message wire-shape table's statistics line, so the read falls back to
+// the full estimate. Behavior is byte-identical to providerProjectionMessages.
+func (a *Agent) providerProjectionMessagesChanged(msgs []provider.Message) ([]provider.Message, bool) {
+	changed := false
 	if a != nil {
 		// Task 148: project for the destination the request will actually reach
 		// (session model override when armed), not always the construction
@@ -257,32 +269,37 @@ func (a *Agent) providerProjectionMessages(msgs []provider.Message) []provider.M
 			// The cutoff is measured after role coalescing on the repaired
 			// request, so apply the same outbound shape before slicing it.
 			msgs = coalesceProjectionUserRuns(msgs)
+			changed = true
 		}
 		if strongCutoff > 0 {
 			// A repaired thinking-400 conversation keeps the stripped
 			// projection only for the history that caused the rejection.
 			resolvedCutoff := resolveReasoningReplayPrefix(msgs, strongCutoff, a.sess.reasoningReplayStrongProjectionAnchor)
 			if resolvedCutoff > 0 {
-				if repaired, changed := provider.ProjectReasoningStrippedMessagesPrefix(prov, msgs, resolvedCutoff); changed {
+				if repaired, repairedChanged := provider.ProjectReasoningStrippedMessagesPrefix(prov, msgs, resolvedCutoff); repairedChanged {
 					msgs = a.replayRecoveryFacts(msgs[:resolvedCutoff], repaired)
+					changed = true
 				}
 			} else {
 				// The canonical shape no longer contains the repair anchor
 				// (for example after rewind). Do not silently disable all
 				// provider projection; re-arm from the current history.
 				a.sess.clearReasoningReplayStrongProjection()
-				if repaired, changed := provider.ProjectReplaySafeMessages(prov, msgs); changed {
+				if repaired, repairedChanged := provider.ProjectReplaySafeMessages(prov, msgs); repairedChanged {
 					msgs = repaired
+					changed = true
 				}
 			}
-		} else if repaired, changed := provider.ProjectReplaySafeMessages(prov, msgs); changed {
+		} else if repaired, repairedChanged := provider.ProjectReplaySafeMessages(prov, msgs); repairedChanged {
 			msgs = repaired
+			changed = true
 		}
 		if a.strictAlternatingRoles && a.sess.reasoningReplayStrongProjection <= 0 {
-			return coalesceProjectionUserRuns(msgs)
+			msgs = coalesceProjectionUserRuns(msgs)
+			changed = true
 		}
 	}
-	return msgs
+	return msgs, changed
 }
 
 // freezeProviderRequest deep-copies the provider-visible request surface so

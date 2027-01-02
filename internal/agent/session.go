@@ -165,23 +165,19 @@ type Session struct {
 	// one recovery file without letting a replacement controller overwrite it.
 	recoveryLane string
 	head         sessionHeadState
-	// 任务 923: incremental transcript digest state. digestHash accumulates the
-	// exact sha256 stream digestAndSizeSessionMessages would compute, fed one
-	// message at a time by the append funnels (Add/AddBatch) so a save on a
-	// large session no longer re-marshals the whole transcript inside the
-	// save-path lock (measured 51.5ms per save on a 4000-message synthetic
-	// session). Validity is pinned by three guards, all checked under mu:
-	// digestCount == len(Messages) (any replace/truncate desyncs the count),
-	// digestVersion == version and digestRewriteVersion == rewriteVersion
-	// (every in-place byte-affecting mutation bumps one of them without
-	// feeding the hasher, so a stale state fails open to the full pass).
-	// nil means "no incremental state" — the common post-load, post-rewrite
-	// shape — and is always safe: the save path falls back to the full digest.
+	// 任务 923: incremental transcript digest state — the exact sha256 stream
+	// digestAndSizeSessionMessages would compute, fed by the append funnels
+	// (Add/AddBatch) so saves skip the in-lock full marshal. Validity guards
+	// (digestCount == len(Messages), digestVersion == version,
+	// digestRewriteVersion == rewriteVersion) all checked under mu; any desync
+	// fails open to the full digest pass. Full contract:
+	// save_digest_incremental_923.go.
 	digestHash           hash.Hash
 	digestCount          int
 	digestVersion        uint64
 	digestRewriteVersion int
 	digestSize           int64
+	shapeState           shapeTableState // tl2672: incremental wire-shape table (see context_shape_table_tl2672.go)
 }
 
 // NewSession initializes a session with an optional system prompt.

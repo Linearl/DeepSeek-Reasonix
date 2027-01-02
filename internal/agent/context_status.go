@@ -99,7 +99,24 @@ func (a *Agent) ContextMaintenanceSnapshot() ContextMaintenanceSnapshot {
 	if valid && len(state.Projection.Messages) > 0 {
 		uiCheckpoint = stateCheckpointState(checkpointState, state)
 	}
-	projectedTokens := a.estimatedVisibleRequestTokens(visible)
+	// tl2672: both views price incrementally off the per-message wire-shape
+	// table (parity-tested against the full estimate); any doubt fails open
+	// to the full walk below.
+	projectedTokens := 0
+	canonicalTokens := 0
+	curChars := int64(0)
+	if view, ok := a.estimatedVisibleRequestTokensMemo(visible); ok {
+		projectedTokens = view.tokens
+		curChars = view.compactChars
+	} else {
+		projectedTokens = a.estimatedVisibleRequestTokens(visible)
+		curChars = int64(charsOfMessages(visible))
+	}
+	if view, ok := a.estimatedVisibleRequestTokensMemo(canonical); ok {
+		canonicalTokens = view.tokens
+	} else {
+		canonicalTokens = a.estimatedVisibleRequestTokens(canonical)
+	}
 	// 任务1183/tl1600: the trigger judges the provider-usage anchor over this
 	// estimate (context_manager.go prepareOnce); the panel's projection figure
 	// must ride the same override so the gauge, the panel and the trigger read
@@ -108,12 +125,12 @@ func (a *Agent) ContextMaintenanceSnapshot() ContextMaintenanceSnapshot {
 	// tl1752: ok is the readout-source verdict — the label must answer for the
 	// exact boolean that priced the number above.
 	readoutMeasured := false
-	if obs, ok := a.observedContextTokens(visible); ok {
+	if obs, ok := a.observedContextTokensWithChars(visible, curChars); ok {
 		projectedTokens = obs
 		readoutMeasured = true
 	}
 	snapshot := ContextMaintenanceSnapshot{
-		CanonicalTokens:   a.estimatedVisibleRequestTokens(canonical),
+		CanonicalTokens:   canonicalTokens,
 		ProjectedTokens:   projectedTokens,
 		ProjectionValid:   valid,
 		ReadoutMeasured:   readoutMeasured,
