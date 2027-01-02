@@ -128,6 +128,10 @@ type Message struct {
 	// ReadCompletion is a display-only terminal coverage receipt. It authorizes
 	// neither historical writes nor continuation in another run.
 	ReadCompletion *ReadCompletion `json:"read_completion,omitempty"`
+	// AskRecords are display-only ask question/answer rows (tl2498), attached
+	// like DecisionReceipts to keep assistant/tool-result adjacency; row
+	// converters expand each into its own transcript row.
+	AskRecords []*AskRecord `json:"ask_records,omitempty"`
 	// MCPApp is the local MCP Apps presentation for results from App-capableservers. Persisted for
 	// Desktopcardsand stripped by ModelMessages;
 	// provider serializers must never emit it on the wire.

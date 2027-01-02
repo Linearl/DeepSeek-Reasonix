@@ -124,7 +124,10 @@ func (c *Controller) recordApprovalFinalDecision(pending pendingApproval, outcom
 
 // recordAskFinalDecision records replies delivered to the waiter. A live
 // skip cancels the turn and the waiter records one unanswered row instead.
-func (c *Controller) recordAskFinalDecision(promptID, turnID string, answers []event.AskAnswer) {
+// tl2498: the same choke point writes the durable ask question/answer rows —
+// the ledger above is the in-memory read model, the transcript rows are its
+// durable history.
+func (c *Controller) recordAskFinalDecision(promptID, turnID string, questions []event.AskQuestion, answers []event.AskAnswer) {
 	if c == nil || promptID == "" {
 		return
 	}
@@ -138,4 +141,5 @@ func (c *Controller) recordAskFinalDecision(promptID, turnID string, answers []e
 		adopted = nil
 	}
 	c.recordPromptFinalDecision(promptID, turnID, PromptAsk, outcome, false, adopted)
+	c.recordAskTranscriptRows(promptID, questions, outcome, adopted)
 }

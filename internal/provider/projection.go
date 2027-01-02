@@ -26,7 +26,7 @@ func messagesNeedProjection(msgs []Message, keepExecution, keepOrigin bool) bool
 		if m.ReadPause != nil || m.ReadCompletion != nil || len(m.ToolDiagnostic) > 0 || (!keepExecution && m.HeartbeatReceipt != nil) {
 			return true
 		}
-		if slices.ContainsFunc(m.ServerSearch, func(s ServerSearchCall) bool { return s.SourcesStatus != "" }) || len(m.ProtocolRecovery) > 0 || (!keepExecution && slices.ContainsFunc(m.ToolCalls, func(c ToolCall) bool { return len(c.WriteIntents) > 0 })) || m.LocalOnly || (!keepOrigin && m.Origin != "") || m.RawContent != "" || m.ProviderContent != "" || m.DecisionReceipt != nil || len(m.DecisionReceipts) > 0 || m.VisionSummary != nil || m.MCPApp != nil || len(m.ReadResult) > 0 || ((m.ToolExecution != nil || m.ToolRunState != "") && !keepExecution) {
+		if slices.ContainsFunc(m.ServerSearch, func(s ServerSearchCall) bool { return s.SourcesStatus != "" }) || len(m.ProtocolRecovery) > 0 || (!keepExecution && slices.ContainsFunc(m.ToolCalls, func(c ToolCall) bool { return len(c.WriteIntents) > 0 })) || m.LocalOnly || (!keepOrigin && m.Origin != "") || m.RawContent != "" || m.ProviderContent != "" || m.DecisionReceipt != nil || len(m.DecisionReceipts) > 0 || len(m.AskRecords) > 0 || m.VisionSummary != nil || m.MCPApp != nil || len(m.ReadResult) > 0 || ((m.ToolExecution != nil || m.ToolRunState != "") && !keepExecution) {
 			return true
 		}
 	}
@@ -66,6 +66,7 @@ func projectMessages(msgs []Message, keepExecution, keepOrigin bool) []Message {
 		}
 		candidate.DecisionReceipt = nil
 		candidate.DecisionReceipts = nil
+		candidate.AskRecords = nil
 		candidate.VisionSummary = nil
 		// Apps presentation stays local; it must never change provider bytes.
 		candidate.MCPApp = nil

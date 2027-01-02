@@ -375,6 +375,38 @@ export function SteerCard({ id, text, deferred = false, createdAt }: { id: strin
   );
 }
 
+// tl2498: the rebuilt ask row face. Question rows show the prompt with its
+// options; answer rows show the final picks and outcome. Both carry the ask
+// id on the record, so the pair rebuilds the ask card after a reload — the
+// live SSE card stays the interactive source while it is pending.
+function AskRecordLine({ record }: { record: NonNullable<NoticeItem["askRecord"]> }) {
+  const t = useT();
+  const outcomeKeys: Record<string, string> = {
+    answered: "notice.decisionAnswered",
+    unanswered: "notice.decisionUnanswered",
+  };
+  const outcome = record.outcome && outcomeKeys[record.outcome] ? t(outcomeKeys[record.outcome] as never) : record.outcome;
+  return (
+    <div className="notice-line__decision-receipt">
+      <span className="notice-line__decision-title">{t(record.kind === "question" ? "notice.askQuestion" as never : "notice.askAnswer" as never)}</span>
+      {record.kind === "answer" && outcome ? <span className="notice-line__decision-outcome">{outcome}</span> : null}
+      {(record.questions ?? []).map((q, index) => {
+        const picked = record.kind === "answer" ? record.answers?.find((a) => a.questionId === (q.id || `q${index + 1}`))?.selected : undefined;
+        return (
+          <div key={q.id || index}>
+            <div className="notice-line__text-body">{q.header ? `${q.header}: ${q.prompt}` : q.prompt}</div>
+            {record.kind === "question"
+              ? q.options.map((o, j) => (
+                  <div key={j} className="notice-line__decision-subject">{String.fromCharCode(65 + j)}. {o.label}{o.description ? ` — ${o.description}` : ""}</div>
+                ))
+              : <div className="notice-line__decision-subject">{picked && picked.length > 0 ? picked.join(", ") : t("notice.decisionUnanswered")}</div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function DecisionReceiptLine({ receipt }: { receipt: NonNullable<NoticeItem["decisionReceipt"]> }) {
   const t = useT();
   // tl2602 B: an ask whose turn was cancelled keeps a receipt with outcome "unanswered" — the title must NOT claim it
@@ -558,6 +590,8 @@ export function NoticeCard({ item, onAction, onAccept, onOpenVerification, onUnd
               </div>
             )}
           </>
+        ) : item.askRecord ? (
+          <AskRecordLine record={item.askRecord} />
         ) : item.decisionReceipt ? (
           <div>
             <DecisionReceiptLine receipt={item.decisionReceipt} />

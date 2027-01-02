@@ -124,6 +124,7 @@ import type {
   TurnEventReplayView,
   WireApproval,
   WireAsk,
+  WireAskRecord,
   WireMCPInteraction,
   WireCompletionSummary,
   WireDecisionReceipt,
@@ -821,7 +822,7 @@ export type Item =
   | { kind: "user"; id: string; submissionId?: string; text: string; submitText?: string; failed?: boolean; createdAt?: number; checkpointTurn?: number; historyTurn?: number; inboxItemId?: string; /** tl1611: this row is a mid-turn steer's next-turn materialization (the 723 pairing key hit a steer notice) — UserMessage renders the ↪ mark so the entity stays distinguishable from a typed message. */ steerProvenance?: boolean; /** tl1712: in-memory only (never persisted/history). This row came from a no-itemId `user_input` announce — a backend direct submission. The rebase merge uses the marker to collapse the row into its already-persisted page twin; composer rows carry no marker and typed duplicates stay untouched. */ hostAnnounced?: boolean; /** tl2151: the merged carrier's structured segments stamp (mergedSegmentsV1 JSON) from the user_input event. Absent on history/replay-without-stamp rows — MergedMessageBody degrades to the text-split path (两形态兼容). */ mergedSegments?: string; /** tl2256: the transcript message's durable id — the SAME id the live announce (wire key messageId), the ledger replay and the hydrate page (HistoryMessage.messageId) carry. The admission gate adjudicates duplicates by this key first; absent on optimistic composer rows and legacy no-id data (those keep the existing heuristics). */ messageId?: string; /** tl2413（批 B）R2/R6：发送现场的一次组装只读摘要（编号、类型、显示字段、附带结果）。挂在行上、随 tl2256 R4 的 submissionId → messageId 原位替换自然迁移——不另造第三种键，不按正文补挂（A31/B21：同文两条只有带摘要那条有卡）。内存字段，不进历史持久化。 */ refSummary?: string }
   | { kind: "assistant"; id: string; text: string; reasoning: string; streaming: boolean; wasStreamed?: true; reasoningComplete?: boolean; reasoningDurationMs?: number; workDurationMs?: number; createdAt?: number; memoryCitations?: MemoryCitation[]; searchSources?: SearchSource[]; turnDoneAt?: number; turnUsage?: import("./turnToolTally").TurnUsageSnapshot; /** tl2256 R3: the transcript message's durable id (provider Message.ID) — the hydrate page half of the three-channel identity (Go historyMessageRow passes it 1:1 for every role). Absent on live stream rows (the durable id only exists once the segment commit appends the message) and legacy no-id data; the merge-point twin fold adjudicates by id when present, by the growth-evidenced content signature otherwise. */ messageId?: string }
   | { kind: "phase"; id: string; text: string }
-  | { kind: "notice"; id: string; level: "info" | "warn"; text: string; detail?: string; code?: string; suggestion?: string; title?: string; variant?: "delivery" | "completion"; action?: "continue_delivery" | "open_changes" | "recover_context" | "consolidate_recovery" | "manual_continue" | "view_versions" | "retry_reasoning_only"; recoveryId?: string; completionSummary?: WireCompletionSummary; decisionReceipt?: WireDecisionReceipt; missing?: string[]; inboxItemId?: string; steerDeferred?: boolean; createdAt?: number; /** tl2256 R4: the steer source message's durable id — SteerRows hydrate rows and (B2) live Steer events carry the SAME id the persisted transcript row does, so the receipt bubble / consume notice / history notice join by identity. Absent on every other notice kind (host guidance, system notices) — they never enter the steer identity class. */ messageId?: string; /** tl1427: trajectory-ledger-only record — the chat row projection skips it; the trajectory view still consumes it. */ trajectoryOnly?: boolean }
+  | { kind: "notice"; id: string; level: "info" | "warn"; text: string; detail?: string; code?: string; suggestion?: string; title?: string; variant?: "delivery" | "completion"; action?: "continue_delivery" | "open_changes" | "recover_context" | "consolidate_recovery" | "manual_continue" | "view_versions" | "retry_reasoning_only"; recoveryId?: string; completionSummary?: WireCompletionSummary; decisionReceipt?: WireDecisionReceipt; askRecord?: WireAskRecord; missing?: string[]; inboxItemId?: string; steerDeferred?: boolean; createdAt?: number; /** tl2256 R4: the steer source message's durable id — SteerRows hydrate rows and (B2) live Steer events carry the SAME id the persisted transcript row does, so the receipt bubble / consume notice / history notice join by identity. Absent on every other notice kind (host guidance, system notices) — they never enter the steer identity class. */ messageId?: string; /** tl1427: trajectory-ledger-only record — the chat row projection skips it; the trajectory view still consumes it. */ trajectoryOnly?: boolean }
   | {
       kind: "compaction";
       id: string;
@@ -1819,6 +1820,21 @@ export function historyMessagesToItems(messages: HistoryMessage[], idPrefix: str
           detail: deliveryReadinessDetail(m.readiness),
           action: "continue_delivery",
           missing: readinessMissingIds(m.readiness),
+        });
+        seq++;
+        continue;
+      }
+      if (m.askRecord) {
+        // tl2498: the ask question and final answer each rebuild their own
+        // row (各自成行); askId pairs them into the rebuilt ask card.
+        items.push({
+          kind: "notice",
+          id: `${idPrefix}${seq}`,
+          level: "info",
+          text: m.content,
+          code: m.code,
+          askRecord: m.askRecord,
+          createdAt: m.createdAt,
         });
         seq++;
         continue;

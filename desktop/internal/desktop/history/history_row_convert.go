@@ -88,6 +88,14 @@ func (state *HistoryMessageConvertState) ConvertHistoryMessage(
 			CreatedAt:       m.CreatedAt,
 		})
 	}
+	if m.LocalOnly && len(m.AskRecords) > 0 {
+		// tl2498 fallback sentinel: no assistant message to attach to — the
+		// records still expand into their own rows here.
+		for _, rec := range m.AskRecords {
+			out = append(out, askRecordRow(rec, m.CreatedAt))
+		}
+		return out
+	}
 	if rows, handled := LocalOnlyRows(m); handled {
 		return append(out, rows...)
 	}
@@ -129,6 +137,15 @@ func (state *HistoryMessageConvertState) ConvertHistoryMessage(
 	if visible {
 		out = append(out, hm)
 	}
+	// tl2498: attached ask question/answer records expand into their own rows
+	// (各自成行), before the decision-receipt audit rows the same message may
+	// also carry.
+	for _, rec := range m.AskRecords {
+		if rec == nil {
+			continue
+		}
+		out = append(out, askRecordRow(rec, m.CreatedAt))
+	}
 	for _, receipt := range m.DecisionReceipts {
 		if receipt == nil {
 			continue
@@ -165,6 +182,9 @@ func (state *HistoryMessageConvertState) ConsumeHistoryPlannerState(m provider.M
 	if m.DecisionReceipt != nil {
 		return
 	}
+	if m.LocalOnly && len(m.AskRecords) > 0 {
+		return
+	}
 	if m.LocalOnly {
 		if _, isSteer := agent.SteerText(m.Content); isSteer {
 			return
@@ -187,6 +207,50 @@ func (state *HistoryMessageConvertState) ConsumeHistoryPlannerState(m provider.M
 		state.suppressCanonicalTurn = plannerDisplaySuppressesCanonical(turns[0])
 		state.plannerByUserHash[key] = turns[1:]
 	}
+}
+
+// askRecordRow renders one ask transcript record (tl2498) as its notice row.
+func askRecordRow(rec *provider.AskRecord, createdAt int64) tabcore.HistoryMessage {
+	code := "ask_answer"
+	if rec.Kind == "question" {
+		code = "ask_question"
+	}
+	return tabcore.HistoryMessage{
+		Role:      "notice",
+		Code:      code,
+		Level:     "info",
+		Content:   provider.AskRecordText(rec),
+		AskRecord: cloneAskRecord(rec),
+		CreatedAt: createdAt,
+	}
+}
+
+// cloneAskRecord deep-copies a persisted ask transcript row (tl2498) so the
+// windowed slice callers can hand out rows without aliasing the session copy.
+func cloneAskRecord(in *provider.AskRecord) *provider.AskRecord {
+	if in == nil {
+		return nil
+	}
+	out := *in
+	if in.Questions != nil {
+		out.Questions = make([]provider.AskRecordQuestion, len(in.Questions))
+		copy(out.Questions, in.Questions)
+		for i := range out.Questions {
+			if in.Questions[i].Options != nil {
+				out.Questions[i].Options = append([]provider.AskRecordOption(nil), in.Questions[i].Options...)
+			}
+		}
+	}
+	if in.Answers != nil {
+		out.Answers = make([]provider.AskRecordAnswer, len(in.Answers))
+		for i := range in.Answers {
+			out.Answers[i] = provider.AskRecordAnswer{
+				QuestionID: in.Answers[i].QuestionID,
+				Selected:   append([]string(nil), in.Answers[i].Selected...),
+			}
+		}
+	}
+	return &out
 }
 
 func plannerDisplaySuppressesCanonical(turn session.PlannerDisplayTurn) bool {
