@@ -3,6 +3,7 @@ package servepool
 import (
 	"bytes"
 	"encoding/json"
+	"html"
 	"log"
 	"net/http"
 	"strconv"
@@ -41,7 +42,7 @@ func (rec *loggingResponseWriter) logRequest(r *http.Request, start time.Time) {
 	}
 	if rec.status >= 500 {
 		if errMsg := extractErrorField(rec.bodySnapshot()); errMsg != "" {
-			extra += " error=" + strconv.Quote(errMsg)
+			extra += " error=" + strconv.Quote(html.EscapeString(errMsg))
 		}
 	}
 	log.Printf("[gateway] %s %s -> %d in %s remote=%s%s", r.Method, r.URL.Path, rec.status, time.Since(start).Round(time.Millisecond), r.RemoteAddr, extra)
