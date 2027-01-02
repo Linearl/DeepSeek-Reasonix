@@ -1,11 +1,8 @@
 package planusage
 
-// tl2656 — the family dispatch contracts: a registered family rides Bearer on
-// its allow-listed endpoints only, unregistered families and off-list
-// endpoints answer "unsupported" without I/O, the shared status mapping and
-// Retry-After apply unchanged, the windows are graded by the same
-// ok/partial/unknown semantics as GLM, and the alias prefix stays a static
-// family label that never leaks the account behind it.
+// tl2656 — family dispatch contracts: registered families ride Bearer on
+// allow-listed endpoints only, off-list endpoints answer "unsupported"
+// without I/O; windows/aliases keep GLM semantics without leaking accounts.
 
 import (
 	"context"

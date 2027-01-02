@@ -20,10 +20,9 @@ func configurePlanGateway(gw *servepool.Gateway, token string, settings servepoo
 	options := planusage.Options{
 		TTL:               time.Duration(min(max(settings.PlanUsageTTLSeconds, 0), 600)) * time.Second,
 		RequestsPerMinute: settings.PlanUsagePerMinute,
-		// tl2656: the gateway enumerates every plan-capable family the desktop
-		// adapters already parse — GLM coding plans plus kimi, minimax and
-		// mimo. planusage owns transport and anonymity; these parsers own the
-		// wire shapes.
+		// tl2656: the gateway enumerates every plan-capable family the
+		// desktop adapters already parse (GLM coding plus kimi/minimax/mimo);
+		// planusage owns transport and anonymity, parsers own wire shapes.
 		FamilyParsers: gatewayPlanFamilyParsers(),
 	}
 	gw.SetPlanUsage(planusage.New(token, options, gatewayPlanSources))
@@ -64,11 +63,9 @@ func collectPlanSources(entries []config.ProviderEntry, resolve func(string) str
 			}
 			family = planFamilyZhipu
 		case planFamilyKimi, planFamilyMinimax, planFamilyMimo:
-			// tl2656: kimi (kimi-coding-plan only — decided at target
-			// resolution), minimax (coding_plan/remains CN/Global) and mimo
-			// (the three token-plan hosts) join the gateway list. Their target
-			// resolution is already host-allow-listed; there is no
-			// plain/coding product split on their quota hosts.
+			// tl2656: kimi (kimi-coding-plan only), minimax (coding_plan/
+			// remains CN/Global) and mimo (three token-plan hosts) join the
+			// gateway list; their hosts are allow-listed, no product split.
 			family = target.family
 		default:
 			// opencode-go and anything else keep their own surfaces.

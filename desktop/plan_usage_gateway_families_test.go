@@ -1,11 +1,8 @@
 package main
 
-// tl2656 — the gateway plan list spans kimi, minimax and mimo next to the GLM
-// coding plans. These tests pin, in order: the collectPlanSources family table
-// (who joins, who stays out, whose credential is consulted), and the E2E wire
-// against httptest stubs of each official endpoint — Bearer vs raw key auth,
-// the per-family windows, the anonymous family-prefixed aliases, the
-// no-entry/no-key degradations, and the GLM partial semantics untouched.
+// tl2656 — pins the collectPlanSources family table (who joins, whose
+// credential is consulted) and the E2E wire against httptest stubs of each
+// official endpoint: auth mode, windows, aliases, degradations, GLM partial.
 
 import (
 	"encoding/json"
