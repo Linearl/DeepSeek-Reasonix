@@ -77,6 +77,7 @@ python $tl list --status pending in_progress --limit 20
 ## 核对与留痕
 
 - 变更后用 `show`、`list --target` 或 `version list` 回读，运行 `doctor`。按需用 `log --num <号>` 查变更，用 `backup` 做滚动备份。
+- 包交付进度看板（`docs/reasonix/report/任务实施报告/包N-进度看板-YYYYMMDD.json` + `.html`）：开发中随每波滚合与状态转换及时更新 JSON 元数据（lead/stages/checks/extra）并重跑 `python scripts/package_progress.py --pack <包号> --data <json> --out <html>`；**出包收尾在 `version lock` 前必须刷新一次**，看板件数与状态分布须与 `check --target <包号>` 输出一致。禁止手改 HTML（生成器产物）。
 - 当前工作区的 tl 数据目录有独立 Git 仓。先核对待提交范围，只有本次变更时运行 `commit -m "<任务号与摘要>"`，再用 `doctor` 检查。该命令会提交数据仓中的待提交内容。若日志未受 Git 跟踪则退化为备份。不要强行跟踪数据库、SQL 或备份。任务书与产品代码分别提交。
 - `export --no-xlsx` 只刷新 HTML，`export` 还生成任务视图 `tasklist.xlsx`。这份视图与已弃用的版本计划矩阵用途不同。确需导入人工修改的任务视图时，先用 `sync --dry-run` 审核会被覆盖的状态、优先级、领域和标题。禁止用 `sync` 维护排期。
 - 误编号先核对引用再考虑 `edit <号> --renum <新号>`。一般取消用 cancelled，不要物理删任务。慎用 `restore`，恢复前须核对目标、备份和授权。
