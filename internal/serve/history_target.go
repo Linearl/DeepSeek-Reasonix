@@ -27,14 +27,14 @@ func (s *Server) handleExplicitHistory(w http.ResponseWriter, r *http.Request) {
 		writeHistoryDelta(w, r, msgs)
 		return
 	}
-	items, arrayBody, marshalErr := marshalHistoryItems(msgs)
+	items, marshalErr := marshalHistoryItems(msgs)
 	if marshalErr != nil {
 		writeJSONCached(w, r, msgs)
 		return
 	}
 	chainHex := historyChain(items)
 	w.Header().Set(historyCursorHeader, historyCursorValue(len(msgs), chainHex))
-	writeBytesCached(w, r, arrayBody)
+	writeBytesCached(w, r, historyArrayBody(items))
 }
 
 // explicitSessionHistory resolves an explicit ?session= selector to that

@@ -102,19 +102,32 @@ func historyCursorValue(n int, chainHex []string) string {
 }
 
 // marshalHistoryItems encodes each rendered message once and returns the
-// per-item bytes alongside the byte-identical array body they concatenate
-// into. encoding/json emits array elements with no separators beyond commas,
-// so "[" + join(items, ",") + "]" is exactly json.Marshal(msgs) — one marshal
-// pass feeds both the chain and the full response body.
-func marshalHistoryItems(msgs []historyMessage) (items [][]byte, arrayBody []byte, err error) {
+// per-item bytes. encoding/json emits array elements with no separators
+// beyond commas, so "[" + join(items, ",") + "]" is exactly
+// json.Marshal(msgs) — historyArrayBody builds that body only on the paths
+// that answer the full array, and one marshal pass still feeds both the
+// chain and, when the caller needs it, the full response body. The delta and
+// cursor-only paths (writeHistoryDelta / historyCursorFor) consume the items
+// directly and never pay for the concatenation (tl2660).
+func marshalHistoryItems(msgs []historyMessage) (items [][]byte, err error) {
 	items = make([][]byte, len(msgs))
 	for i := range msgs {
 		encoded, err := json.Marshal(&msgs[i])
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		items[i] = encoded
 	}
+	return items, nil
+}
+
+// historyArrayBody concatenates the per-item encodings into the
+// byte-identical full-array body ("[" + join(items, ",") + "]" is exactly
+// json.Marshal(msgs)). Only the full-array response paths call this
+// (serve.go history, history_target.go handleExplicitHistory); the delta and
+// cursor-only paths must not (tl2660 — the guard test
+// TestTL2660DeltaPathsSkipArrayBody pins that).
+func historyArrayBody(items [][]byte) []byte {
 	var buf strings.Builder
 	buf.Grow(2 + sumLens(items))
 	buf.WriteByte('[')
@@ -125,7 +138,7 @@ func marshalHistoryItems(msgs []historyMessage) (items [][]byte, arrayBody []byt
 		buf.Write(item)
 	}
 	buf.WriteByte(']')
-	return items, []byte(buf.String()), nil
+	return []byte(buf.String())
 }
 
 func sumLens(items [][]byte) int {
@@ -141,7 +154,7 @@ func sumLens(items [][]byte) int {
 // that echoes it back gets a delta; a client that ignores it keeps the plain
 // full-array contract.
 func historyCursorFor(msgs []historyMessage) (cursor string, ok bool) {
-	items, _, err := marshalHistoryItems(msgs)
+	items, err := marshalHistoryItems(msgs)
 	if err != nil {
 		return "", false
 	}
@@ -172,7 +185,7 @@ type historyDeltaEnvelope struct {
 // time, and any drift (dropped delta, rewrite, rewind, different session on
 // the bound endpoint) flips to the reset full payload.
 func writeHistoryDelta(w http.ResponseWriter, r *http.Request, msgs []historyMessage) {
-	items, _, err := marshalHistoryItems(msgs)
+	items, err := marshalHistoryItems(msgs)
 	if err != nil {
 		// Rendering failed; fall back to the plain full response rather than
 		// inventing a degraded envelope.

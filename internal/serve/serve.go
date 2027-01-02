@@ -1131,14 +1131,14 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 		writeHistoryDelta(w, r, msgs)
 		return
 	}
-	items, arrayBody, err := marshalHistoryItems(msgs)
+	items, err := marshalHistoryItems(msgs)
 	if err != nil {
 		writeJSONCached(w, r, msgs)
 		return
 	}
 	chainHex := historyChain(items)
 	w.Header().Set(historyCursorHeader, historyCursorValue(len(msgs), chainHex))
-	writeBytesCached(w, r, arrayBody)
+	writeBytesCached(w, r, historyArrayBody(items))
 }
 
 // historyView renders the FOREGROUND transcript the history endpoint answers
