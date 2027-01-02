@@ -45,6 +45,9 @@ func TestReviewUnattendedApprovalCascadesToSourceBeforeTierRefusal(t *testing.T)
 			return []event.AskAnswer{{QuestionID: q[0].ID, Selected: []string{"Allow"}}}, nil
 		}),
 	}
+	// tl2681: ask mode keeps approvals local — the task-365 re-check runs in
+	// the auto posture (the zero-value manager normalizes to ask).
+	c.approval.setMode(ToolApprovalAuto)
 	reply, decided2 := c.reviewUnattendedApproval(delegatedApprovalContext(context.Background(), c, "sc_parent"),
 		"write_file", "src/config.go", "apply the agreed rename", json.RawMessage(`{"path":"src/config.go"}`))
 	if !decided2 || !reply.allow {
@@ -67,6 +70,8 @@ func TestReviewUnattendedApprovalCascadeMissFallsBackToTiers(t *testing.T) {
 		approvalTier:      ApprovalTierHuman,
 		onCascadeDelegate: stubDelegate(func([]event.AskQuestion) ([]event.AskAnswer, error) { return nil, errors.New("source unavailable") }),
 	}
+	// tl2681: non-ask posture so the miss reaches the tier fallback it pins.
+	c.approval.setMode(ToolApprovalAuto)
 	reply, decided := c.reviewUnattendedApproval(delegatedApprovalContext(context.Background(), c, "sc_parent"),
 		"write_file", "src/config.go", "apply the agreed rename", json.RawMessage(`{"path":"src/config.go"}`))
 	if !decided || reply.allow {

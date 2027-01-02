@@ -42,12 +42,17 @@ func TestApprovalDispatchCurrentTurn(t *testing.T) {
 	c := New(Options{
 		Runner: runner, SessionDir: dir, SessionPath: filepath.Join(dir, "child.jsonl"),
 		ApprovalTimeout: 3 * time.Second,
+		// tl2681: the delegated turn keeps its task-225 forwarding right only
+		// outside ask mode; the explicit ask rule keeps the approval alive in
+		// that auto posture (an unruled write is cleared before the cascade).
+		Policy: permission.New("ask", nil, []string{"write_file"}, nil),
 		Sink: event.FuncSink(func(e event.Event) {
 			if e.Kind == event.ApprovalRequest {
 				local <- e.Approval
 			}
 		}),
 	})
+	c.SetToolApprovalMode(ToolApprovalAuto)
 	t.Cleanup(c.Close)
 	target, err := agent.EnsureContactID(c.SessionPath())
 	if err != nil {
@@ -297,17 +302,20 @@ func TestApprovalDispatchGraceRechecks(t *testing.T) {
 		{name: "stopped during wait", delegated: true, stop: true, wantCalls: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var id string
-			c := New(Options{
-				Autopilot: true, AutopilotMaxRuntime: time.Minute, AutopilotApprovalGrace: time.Millisecond,
-				ApprovalTimeout: 2 * time.Second, ApprovalTier: ApprovalTierHuman,
-				Sink: event.FuncSink(func(e event.Event) {
-					if e.Kind == event.ApprovalRequest {
-						id = e.Approval.ID
-					}
-				}),
-			})
-			t.Cleanup(c.Close)
+		var id string
+		c := New(Options{
+			Autopilot: true, AutopilotMaxRuntime: time.Minute, AutopilotApprovalGrace: time.Millisecond,
+			ApprovalTimeout: 2 * time.Second, ApprovalTier: ApprovalTierHuman,
+			Sink: event.FuncSink(func(e event.Event) {
+				if e.Kind == event.ApprovalRequest {
+					id = e.Approval.ID
+				}
+			}),
+		})
+		// tl2681: ask mode keeps approvals local — the grace/cascade mechanics
+		// run in the auto posture.
+		c.SetToolApprovalMode(ToolApprovalAuto)
+		t.Cleanup(c.Close)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			if tc.delegated {

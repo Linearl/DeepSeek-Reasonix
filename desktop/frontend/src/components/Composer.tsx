@@ -7076,10 +7076,19 @@ export function Composer({
       )}
       {cascadeWaitActive && (
         // tl2671: guidance-banner class reused verbatim (same strip shape, zero new CSS); testid = harness handle.
+        // tl2681: the delegate tab's cancel entry — same strip, existing stop path, composer.stop label (no new keys).
         <div className="composer-guidance-edit-banner" role="status" aria-live="polite" data-testid="composer-cascade-wait-banner">
           <span className="composer-guidance-edit-banner__label">
             {t("composer.cascadeWaitBanner", { elapsed: cascadeWaitElapsedText })}
           </span>
+          <button
+            className="composer-guidance-edit-banner__cancel"
+            type="button"
+            onClick={() => void handleCancel()}
+            disabled={isStopSettling()}
+          >
+            {t("composer.stop")}
+          </button>
         </div>
       )}
       {pendingGuidance.length > 0 && (

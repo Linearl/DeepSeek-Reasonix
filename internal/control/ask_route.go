@@ -100,6 +100,10 @@ type CascadeSource struct {
 	// the host saw it alive recently (doctor 六态的活性读数). A dead
 	// source keeps the prompt local instead of burning the wait.
 	Liveness bool
+	// LiveResponder (tl2681, tl2678 D2/R3) declares a MOUNTED answer surface:
+	// a forwarded prompt lands right now with someone on it (desktop: the
+	// focused tab; bot: the mid-turn sink). Zero = unproven = approvals stay local.
+	LiveResponder bool
 }
 
 // askRouteInputs is the full four-dimensional input set of routeAsk.
@@ -124,6 +128,31 @@ const DefaultCascadeAskWait = DefaultAutopilotAskWait
 
 // CascadeAskWaitEnv is the escape hatch for operators and tests.
 const CascadeAskWaitEnv = "REASONIX_CASCADE_ASK_WAIT_SECONDS"
+
+// DefaultCascadeApprovalWait (tl2681) is the forwarded APPROVAL's own wait
+// bound, decoupled from the ask lane's 10-min DefaultCascadeAskWait. 60s: an
+// approval has no auto-decide fallback and the legal hop requires
+// LiveResponder (a human at the source panel answers in seconds); past the
+// bound the request falls back to the answerable local panel instead of the
+// A-3 read-as-a-hang wait. Ask lane untouched (tl2644 裁量); option/env override.
+const DefaultCascadeApprovalWait = 60 * time.Second
+
+// CascadeApprovalWaitEnv is the approval-wait escape hatch for operators and tests.
+const CascadeApprovalWaitEnv = "REASONIX_CASCADE_APPROVAL_WAIT_SECONDS"
+
+// cascadeApprovalWaitFor mirrors cascadeAskWaitFor for the approval lane:
+// explicit option, else the env override, else the 60-second default.
+func cascadeApprovalWaitFor(configured time.Duration) time.Duration {
+	if configured > 0 {
+		return configured
+	}
+	if raw := strings.TrimSpace(os.Getenv(CascadeApprovalWaitEnv)); raw != "" {
+		if secs, err := strconv.Atoi(raw); err == nil && secs > 0 {
+			return time.Duration(secs) * time.Second
+		}
+	}
+	return DefaultCascadeApprovalWait
+}
 
 // cascadeAskWaitFor resolves the effective cascade wait: explicit option,
 // else the env override, else the 10-minute default.
@@ -331,6 +360,12 @@ func cascadeSourceFromAsker(contact string, meta json.RawMessage) CascadeSource 
 // exposed for the wait sites so every hop reads the same configured value.
 func (c *Controller) cascadeAskWaitFromContext() time.Duration {
 	return cascadeAskWaitFor(c.cascadeAskWait)
+}
+
+// approvalCascadeWait is the forwarded APPROVAL's deadline (tl2681): its own
+// option/env/default chain, never the ask lane's 10-minute semantic.
+func (c *Controller) approvalCascadeWait() time.Duration {
+	return cascadeApprovalWaitFor(c.cascadeApprovalWait)
 }
 
 // Resolve once: a rotating task source must not lend its capability to a

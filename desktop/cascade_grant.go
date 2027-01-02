@@ -78,11 +78,13 @@ func cascadeDelegateFor(selfPath string) (agent.Asker, string, bool) {
 
 // cascadeSourceCapabilityFor (task 1022) reports what the desktop knows about
 // a task source's ability to answer a forwarded ask — the tl 994 routeAsk
-// screen's capability input. A heartbeat/守护线 source watches no panel, so it
-// is never a legal cascade target even though it is a live runtime; the
-// control layer keeps the prompt local fail-closed when this returns nil or
-// an undeclared capability. Reachable only when cascadeDelegateFor already
-// found a live runtime with that contact, so Liveness is true here.
+// screen's capability input. Reachable only when cascadeDelegateFor already
+// found a live runtime with that contact, so Liveness is true here; nil or an
+// undeclared capability keeps the control layer fail-closed local.
+// tl2681 (tl2678 D2): LiveResponder reads the focused tab — the one mounted,
+// watched answer surface. Background tabs park the card unseen and detached
+// runtimes have no tab; both report false, so the approval lane keeps the
+// prompt local (the ask lane ignores the field, per its own tl2602 screen).
 func cascadeSourceCapabilityFor(source string) *control.CascadeSource {
 	if cascadeApp == nil {
 		return nil
@@ -101,6 +103,7 @@ func cascadeSourceCapabilityFor(source string) *control.CascadeSource {
 			AskResponder:  true,
 			LatencyBudget: 0, // no declared latency yet; routeAsk keeps the configured wait
 			Liveness:      true,
+			LiveResponder: t.activeTab, // tl2681: focused tab = a mounted, watched answer surface
 		}
 	}
 	return nil

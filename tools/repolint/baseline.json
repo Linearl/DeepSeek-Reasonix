@@ -5,13 +5,13 @@
     "complexity": 2771,
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
-    "essay": 22390,
-    "file-size": 176500,
-    "function-size": 19298,
+    "essay": 22388,
+    "file-size": 176515,
+    "function-size": 19294,
     "layering": 3,
     "marker": 0,
     "narrative": 188,
-    "struct-state": 227,
+    "struct-state": 228,
     "test-file-size": 25044
   },
   "files": {
@@ -484,7 +484,7 @@
       "file-size": 1386
     },
     "desktop/frontend/src/components/Composer.tsx": {
-      "file-size": 7334
+      "file-size": 7343
     },
     "desktop/frontend/src/components/ContextPanel.tsx": {
       "file-size": 627
@@ -5096,11 +5096,11 @@
     },
     "internal/control/controller.go": {
       "complexity": 49,
-      "essay": 429,
-      "file-size": 7923,
-      "function-size": 749,
+      "essay": 427,
+      "file-size": 7929,
+      "function-size": 745,
       "narrative": 4,
-      "struct-state": 51
+      "struct-state": 52
     },
     "internal/control/controller_recovery_lifecycle_1352_test.go": {
       "essay": 6
