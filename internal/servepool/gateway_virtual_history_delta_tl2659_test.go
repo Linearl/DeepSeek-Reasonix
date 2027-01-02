@@ -14,10 +14,9 @@ import (
 	"reasonix/internal/serve"
 )
 
-// tl2659 Global 虚拟 scope 历史游标增量：网关不再对 ?since= 视而不见地回全文，
-// 复用普通项目 /history 契约（全量数组 + X-History-Cursor 游标 / since+prefix
-// 增量 envelope / 失配 reset 全文）。GC 端已按 since=<count>&prefix=<digest>
-// 发请求并读游标头（ReasonixApi.projectHistory），本文件在 RX 服务端钉住契约。
+// tl2659 Global 虚拟 scope 历史游标增量：复用普通项目 /history 契约（全量数组
+// + X-History-Cursor 游标 / since+prefix 增量 envelope / 失配 reset 全文）。
+// GC 端已按 since=<count>&prefix=<digest> 发请求，本文件在 RX 服务端钉住契约。
 
 func newVirtualHistoryDeltaGatewayTL2659(t *testing.T) (*httptest.Server, string) {
 	t.Helper()

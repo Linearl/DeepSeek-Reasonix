@@ -230,9 +230,9 @@ func writeHistoryDelta(w http.ResponseWriter, r *http.Request, msgs []historyMes
 // array body plus the cursor header — the unchanged old-client path that
 // also establishes the cursor for delta-capable clients. One body of code
 // keeps every serving path (foreground history, explicit-target history, and
-// the gateway virtual scope via WriteHistoryResponse, tl2659) on the same
-// cursor, per-item encoding and prefix verification, so a contract change can
-// never land on one path and miss the others.
+// the gateway virtual scope through its servepool-side twin of this contract,
+// tl2659) on the same cursor, per-item encoding and prefix verification, so a
+// contract change can never land on one path and miss the others.
 func writeHistoryPayload(w http.ResponseWriter, r *http.Request, msgs []historyMessage) {
 	if r.URL.Query().Has("since") {
 		writeHistoryDelta(w, r, msgs)
