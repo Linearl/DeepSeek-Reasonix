@@ -433,4 +433,3 @@ func TestModeChangeDismissesWaiterWithoutApproving(t *testing.T) {
 		t.Fatal("waiter was not released on mode change")
 	}
 }
-
