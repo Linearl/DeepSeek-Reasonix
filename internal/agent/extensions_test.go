@@ -137,6 +137,15 @@ func newExtSlotDispatcher(client dispatch.Client, required bool, warn func(strin
 	return dispatch.New(chain, replacements, func(string) dispatch.Client { return client }, requiredSet, dispatch.Options{Warn: warn})
 }
 
+// newExtTestAgent builds a mock provider with the given chunks and an agent
+// wired to the dispatcher, returning the provider, agent, and a fresh session.
+func newExtTestAgent(d *dispatch.Dispatcher, chunks []provider.Chunk) (*mockProvider, *Agent, *Session) {
+	mp := &mockProvider{name: "p", chunks: chunks}
+	sess := NewSession("sys")
+	a := New(mp, tool.NewRegistry(), sess, Options{Extensions: d}, event.Discard)
+	return mp, a, sess
+}
+
 // replaceWith marshals v as the replacement payload of a replace ruling.
 func replaceWith(t *testing.T, v any) protocol.InterceptResult {
 	t.Helper()
@@ -206,10 +215,9 @@ func requestContents(req provider.Request) string {
 func TestAgentBeforeStartContinue(t *testing.T) {
 	client := &fakeDispatchClient{}
 	d := newExtDispatcher(client, true, nil, extension.PointAgentBeforeStart)
-	mp := &mockProvider{name: "p", chunks: []provider.Chunk{
+	mp, a, _ := newExtTestAgent(d, []provider.Chunk{
 		{Type: provider.ChunkText, Text: "hi"}, {Type: provider.ChunkDone},
-	}}
-	a := New(mp, tool.NewRegistry(), NewSession("sys"), Options{Extensions: d}, event.Discard)
+	})
 	if err := a.Run(context.Background(), "hello"); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -236,11 +244,9 @@ func TestAgentBeforeStartBlock(t *testing.T) {
 		return protocol.InterceptResult{Decision: protocol.DecisionContinue}, nil
 	}}
 	d := newExtDispatcher(client, true, nil, extension.PointAgentBeforeStart)
-	mp := &mockProvider{name: "p", chunks: []provider.Chunk{
+	mp, a, sess := newExtTestAgent(d, []provider.Chunk{
 		{Type: provider.ChunkText, Text: "hi"}, {Type: provider.ChunkDone},
-	}}
-	sess := NewSession("sys")
-	a := New(mp, tool.NewRegistry(), sess, Options{Extensions: d}, event.Discard)
+	})
 	err := a.Run(context.Background(), "hello")
 	if err == nil || !strings.Contains(err.Error(), "no runs today") {
 		t.Fatalf("Run err = %v, want the block reason", err)
@@ -261,10 +267,9 @@ func TestAgentBeforeStartReplace(t *testing.T) {
 		return protocol.InterceptResult{Decision: protocol.DecisionContinue}, nil
 	}}
 	d := newExtDispatcher(client, true, nil, extension.PointAgentBeforeStart)
-	mp := &mockProvider{name: "p", chunks: []provider.Chunk{
+	_, a, _ := newExtTestAgent(d, []provider.Chunk{
 		{Type: provider.ChunkText, Text: "hi"}, {Type: provider.ChunkDone},
-	}}
-	a := New(mp, tool.NewRegistry(), NewSession("sys"), Options{Extensions: d}, event.Discard)
+	})
 	// The payload is informational: a replacement validates but does not alter
 	// the run.
 	if err := a.Run(context.Background(), "hello"); err != nil {
@@ -295,10 +300,9 @@ func TestAgentBeforeStartFailurePolicy(t *testing.T) {
 		}}
 		warns := &extWarnRecorder{}
 		d := newExtDispatcher(client, false, warns.warn, extension.PointAgentBeforeStart)
-		mp := &mockProvider{name: "p", chunks: []provider.Chunk{
+		_, a, _ := newExtTestAgent(d, []provider.Chunk{
 			{Type: provider.ChunkText, Text: "hi"}, {Type: provider.ChunkDone},
-		}}
-		a := New(mp, tool.NewRegistry(), NewSession("sys"), Options{Extensions: d}, event.Discard)
+		})
 		if err := a.Run(context.Background(), "hello"); err != nil {
 			t.Fatalf("Run: %v", err)
 		}
