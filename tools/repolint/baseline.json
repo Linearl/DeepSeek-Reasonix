@@ -6,8 +6,8 @@
     "desktop-dep": 0,
     "desktop-shell-symbol": 0,
     "essay": 22390,
-    "file-size": 176500,
-    "function-size": 19307,
+    ""file-size"": 176539,
+    ""function-size"": 19307
     "layering": 3,
     "marker": 0,
     "narrative": 188,
@@ -484,7 +484,7 @@
       "file-size": 1386
     },
     "desktop/frontend/src/components/Composer.tsx": {
-      "file-size": 7334
+      ""file-size"": 7373
     },
     "desktop/frontend/src/components/ContextPanel.tsx": {
       "file-size": 627

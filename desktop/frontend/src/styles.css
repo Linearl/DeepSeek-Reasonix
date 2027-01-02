@@ -10665,6 +10665,22 @@ body > .mermaid-diagram--fullscreen {
 .composer__btn--send.composer__btn--steer:not(:disabled):hover {
   background: color-mix(in srgb, var(--control-primary-bg) 24%, var(--bg-elev-2));
 }
+/* tl2679 方案A：「插入当前轮」独立控件——tl2485 r2 当轮 steer 即时注入的
+   入口，与「加入队列」主按钮并排；虚线描边区分「本条不入队」的语义，
+   尺寸走 .composer__btn 基类。 */
+.composer__btn--steer-now {
+  border: 1px dashed color-mix(in srgb, var(--accent) 32%, var(--border-soft));
+  background: color-mix(in srgb, var(--control-primary-bg) 10%, var(--bg-elev-2));
+  color: var(--accent);
+  box-shadow: none;
+}
+.composer__btn--steer-now:not(:disabled):hover {
+  background: color-mix(in srgb, var(--control-primary-bg) 20%, var(--bg-elev-2));
+}
+.composer__btn--steer-now:not(:disabled):focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
 .composer__btn--send:disabled {
   background: var(--control-disabled-bg);
   color: var(--control-disabled-fg);

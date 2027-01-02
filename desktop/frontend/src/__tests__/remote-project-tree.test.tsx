@@ -177,7 +177,10 @@ ok(
   "remote composer disables local attachment input and native file paths",
 );
 ok(
-  /if \(!finishing && !localDurableGuidance && onSteer\)[\s\S]*?await onSteer\(guidanceSubmitText, submitTabId\)/.test(composerSource),
+  // tl2679 修形：tl2485 r2 给 onSteer 加 structured 第三参后本正则未跟上
+  //（基线 82f2c23174 上即红，历史遗留）。语义不变——Composer 保留
+  // !localDurableGuidance 逃生门分支且递交流经 onSteer（Serve inbox）。
+  /if \(!finishing && !localDurableGuidance && onSteer\) \{[\s\S]*?await onSteer\(guidanceSubmitText, submitTabId, structured\);/.test(composerSource),
   "running remote guidance uses the Serve inbox instead of the local durable inbox",
 );
 ok(

@@ -940,6 +940,9 @@ export const zhTW: Record<DictKey, string> = {
   "composer.resize": "拖動調整輸入區高度，雙擊重置",
   "composer.send": "傳送",
   "composer.queueGuidance": "加入佇列",
+  // tl2679 方案A：「插入當前輪」獨立控件——tl2485 r2 當前輪 steer 即時注入，
+  // 不進佇列；與「加入佇列」（真排隊）語義並排。
+  "composer.steerNow": "插入當前輪",
   "composer.actionShortcut": "{action}（{combo}）",
   "composer.waitForStop": "等待停止",
   "composer.waitForConfirmation": "等待確認",
@@ -948,7 +951,6 @@ export const zhTW: Record<DictKey, string> = {
   "composer.previousInterrupted": "上一輪已中斷。請核對結果，再手動傳送新訊息。",
   "composer.receiptUnavailable": "傳送結果未確認，目前無法查回執。草稿已保留。",
   "composer.receiptOnly": "僅查詢上一則訊息的回執，不會重新傳送。",
-  "composer.steer": "追加到目前任務（Enter）",
   "composer.steerPlaceholder": "正在執行——輸入補充指示，{combo} 加入佇列",
   // 任務1015：五態 queued_followup 與長工具鏈可見性。
   "composer.queuedStrip": "訊息已排隊，本輪結束後自動發出",

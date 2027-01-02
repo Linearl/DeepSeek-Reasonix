@@ -1350,6 +1350,9 @@ export const en = {
   "composer.resize": "Drag to resize composer, double-click to reset",
   "composer.send": "Send",
   "composer.queueGuidance": "Add to queue",
+  // tl2679: the separate "steer now" control — tl2485 r2 mid-turn steer,
+  // injected immediately, never queued; sits beside "Add to queue" (real queue).
+  "composer.steerNow": "Steer current turn",
   "composer.actionShortcut": "{action} ({combo})",
   "composer.waitForStop": "Waiting for stop",
   "composer.waitForConfirmation": "Awaiting confirmation",
@@ -1358,7 +1361,6 @@ export const en = {
   "composer.previousInterrupted": "The previous turn was interrupted. Check the result before sending a new message.",
   "composer.receiptUnavailable": "Delivery is unconfirmed and receipt lookup is unavailable. Your draft is still here.",
   "composer.receiptOnly": "Check the previous message’s receipt without sending it again.",
-  "composer.steer": "Add guidance to current turn (Enter)",
   "composer.steerPlaceholder": "Running — type guidance, {combo} adds it to the queue",
   // Task 1015: queued_followup state + long tool-chain visibility.
   "composer.queuedStrip": "Message queued — it will be sent when this turn finishes",
