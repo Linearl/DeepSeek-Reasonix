@@ -93,7 +93,13 @@ type viewImageSource struct {
 func (v viewImage) checkedImagePath(rp ResolvedPath) (string, error) {
 	// The shared canonicalizer may return only a cleaned path on timeout. Resolve
 	// existing files and deny roots strictly before relying on their identities.
-	abs, err := filepath.Abs(rp.Path)
+	raw := rp.Path
+	// tl2076 form: post-sanitize read paths that still carry ".." escaped the
+	// resolve root — fail-closed (CodeQL go/path-injection DotDotCheck barrier).
+	if strings.Contains(raw, "..") {
+		return "", fmt.Errorf("read %s: path traversal not allowed", rp.DisplayPath)
+	}
+	abs, err := filepath.Abs(raw)
 	if err != nil {
 		return "", fmt.Errorf("read %s: cannot resolve absolute image path", rp.DisplayPath)
 	}

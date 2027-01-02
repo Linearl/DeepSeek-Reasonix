@@ -4,7 +4,7 @@
   "generated": "2026-12-14",
   "commit": "f7f9a8077c",
   "task": "tl2210",
-  "action": "shrink ratchet: tl2427r2 形态升级后 CodeQL 复扫 #836-841 全部转 fixed（08:42:48Z），登记条目棘轮退役——origin 实测 open=0",
+  "action": "2027-01-02 codeql-triage：#843/#845-#853 共 10 条 open 全量登记——#845-#852 为修复在途（真屏障替换无效 filepath.Clean/截断 shim，合入后复扫应转 fixed 即 shrink），#843/#853 为评估误报挂账（依据见各条 reason，dismiss 归 owner）；此前 #842/#844 虽显示 fixed 实为告警指纹位移（表达式被包裹换位置），其流未消、以 #853/#852 形态存续",
   "founding_precedent": "#370 go/allocation-size-overflow internal/serve/history_delta.go——tl2186 文档态销案 vs 远端 open 漂移，≥6 轮重扫未兑现（tl2202 §1.5）；2026-12-13 15:19Z tl2207（cf4a5b7b54 cap-hint 真修）转 fixed。本门即该漂移的制度化：有门在，12-12 重扫后即红。",
   "baseline_check": "gh api repos/Linearl/DeepSeek-Reasonix/code-scanning/alerts?state=open 实测 0 条（2026-12-14），故首版 entries 为空",
   "policy": {
@@ -15,7 +15,78 @@
    "api_unreachable": "fail-closed red",
    "max_exemption_days": 90
   },
-  "updated": "2026-12-23"
+  "updated": "2027-01-02"
  },
- "entries": []
+ "entries": [
+  {
+   "number": 843,
+   "rule": "go/reflected-xss",
+   "path": "internal/servepool/gateway_accesslog.go",
+   "reason": "评估误报（2027-01-02 数据流核验）：sink 是 loggingResponseWriter 包装器的 ResponseWriter.Write 透传（基础设施 sink），网关响应为 JSON/代理字节、该层无 HTML 反射面；8 个 source 为 http.ResponseWriter 接口流的全程序过近似（updater.go/decoder 等并非经本包装器的 handler）。PR#166 的 html.EscapeString 改在访问日志行、并非本 sink，收口不了本告警。建议 owner 审阅后按 false positive dismiss（本处置不执行关闭）。",
+   "expires": "2027-04-02"
+  },
+  {
+   "number": 845,
+   "rule": "go/path-injection",
+   "path": "internal/agent/session_load.go",
+   "reason": "修复在途（2027-01-02 PR 补真屏障）：decodeSessionJSONLMessagesContext 对 path 加 tl2076 形态 DotDotCheck（strings.Contains(path, \"..\") fail-closed），替换无效的裸 filepath.Clean（CodeQL 仅把 Clean(\"/\"+x) 形态当屏障，见 TaintedPathCustomizations.FilepathCleanSanitizer）；远程入口面已有 session.ValidateSessionPath 围栏。合入后首次 push 分析应转 fixed → shrink 退役；若复扫仍 open = 修复失效，须复审再续期。",
+   "expires": "2027-02-01"
+  },
+  {
+   "number": 846,
+   "rule": "go/path-injection",
+   "path": "internal/tool/builtin/viewimage.go",
+   "reason": "修复在途（2027-01-02 PR 补真屏障）：checkedImagePath 对 sanitize 后仍含 \"..\" 的 raw 路径 fail-closed（DotDotCheck 屏障，覆盖 Lstat/Open 两个 sink 的 target 链），替换无效的裸 filepath.Clean；deny-roots 围栏（confineRead/forbidRoots）已在此前存在。合入后复扫应转 fixed → shrink；仍 open 则复审。",
+   "expires": "2027-02-01"
+  },
+  {
+   "number": 847,
+   "rule": "go/path-injection",
+   "path": "internal/tool/builtin/viewimage.go",
+   "reason": "修复在途（2027-01-02 PR 补真屏障）：同 #846——checkedImagePath 的 DotDotCheck fail-closed 覆盖 os.Open(target) sink（viewimage.go:177）。合入后复扫应转 fixed → shrink；仍 open 则复审。",
+   "expires": "2027-02-01"
+  },
+  {
+   "number": 848,
+   "rule": "go/path-injection",
+   "path": "internal/skill/usage_writer.go",
+   "reason": "修复在途（2027-01-02 PR 补真屏障）：usageGap 对 Clean 后的 dir 加 DotDotCheck fail-closed（覆盖 os.Stat(path) sink），替换无效的裸 filepath.Clean；dir 恒来自 config.StatsDir() 派生（全程序过近似才到此）。合入后复扫应转 fixed → shrink；仍 open 则复审。",
+   "expires": "2027-02-01"
+  },
+  {
+   "number": 849,
+   "rule": "go/path-injection",
+   "path": "internal/skill/usage_writer.go",
+   "reason": "修复在途（2027-01-02 PR 补真屏障）：recordUsageGap 对 Clean 后的 dir 加 DotDotCheck fail-closed（覆盖 os.WriteFile(filepath.Join(dir, \"gap\")) sink），替换无效的裸 filepath.Clean。合入后复扫应转 fixed → shrink；仍 open 则复审。",
+   "expires": "2027-02-01"
+  },
+  {
+   "number": 850,
+   "rule": "go/path-injection",
+   "path": "internal/skill/usage_writer.go",
+   "reason": "修复在途（2027-01-02 PR 补真屏障）：recordUsageGap 的 DotDotCheck fail-closed 覆盖 os.WriteFile(dir+\".gap\") sink（usage_writer.go:218）。合入后复扫应转 fixed → shrink；仍 open 则复审。",
+   "expires": "2027-02-01"
+  },
+  {
+   "number": 851,
+   "rule": "go/clear-text-logging",
+   "path": "internal/control/ask_route.go",
+   "reason": "修复在途（2027-01-02 PR 日志边界脱敏）：routeAsk 影子日志改为整条 fmt.Sprintf 后过 secrets.Redact 再 log.Print（ObfuscatorCall 屏障 + 真实凭据形状脱敏），替换无效的截断 shim（sanitizeLogValue 名不匹配屏障模型）。数据流核验：被记录值全为字面量/枚举/bool/Duration（route.Reason 等均为常量串），实际无秘密到达；该改动为防御加固并消流。合入后复扫应转 fixed → shrink；仍 open 则复审。",
+   "expires": "2027-02-01"
+  },
+  {
+   "number": 852,
+   "rule": "go/clear-text-logging",
+   "path": "internal/agent/run_journal.go",
+   "reason": "修复在途（2027-01-02 PR 日志边界脱敏）：artifact publish 失败日志改 secrets.Redact(m.Ref)+secrets.RedactError(err)（仓内既有日志边界惯例，见 heartbeat engine；ObfuscatorCall 屏障），替换无效截断。数据流核验：m.Ref 为成员转录引用、err 为存储错误，实际泄露秘密概率低（config 全结构体 taint 过近似）；边界脱敏为防御加固并消流。合入后复扫应转 fixed → shrink；仍 open 则复审。",
+   "expires": "2027-02-01"
+  },
+  {
+   "number": 853,
+   "rule": "js/incomplete-multi-character-sanitization",
+   "path": "desktop/frontend/src/__tests__/tl2594-table-wrap-layout-browser.test.ts",
+   "reason": "评估可接受误报（2027-01-02 数据流核验）：strip 为测试专用期望值帮助函数（src/__tests__），产物仅流入断言比较 t.text === want（Object.is 等值），无 DOM/innerHTML/document.write sink；&lt;/&gt;/&amp; 实体解码是 textContent 语义的必要步骤（文本断言必须把实体还原为字符），删除即削弱测试语义（REASONIX.md：不为过测试改弱断言）。建议 owner 审阅后按 test-only false positive dismiss（本处置不执行关闭）。",
+   "expires": "2027-04-02"
+  }
+ ]
 }

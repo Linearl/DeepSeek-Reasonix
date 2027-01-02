@@ -351,6 +351,12 @@ func loadSessionMessagesFromJSONLContext(ctx context.Context, path string, hashe
 // the tl2170 O(1) digest state to restore instead; re-feeding would double-count).
 func decodeSessionJSONLMessagesContext(ctx context.Context, path string) ([]provider.Message, error) {
 	path = filepath.Clean(path)
+	// tl2076 form: canonical session/checkpoint paths never carry "..", so the
+	// check is a no-op for real callers and fail-closed for traversal attempts
+	// (CodeQL go/path-injection DotDotCheck barrier).
+	if strings.Contains(path, "..") {
+		return nil, fmt.Errorf("session path outside session dir: %s", path)
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
