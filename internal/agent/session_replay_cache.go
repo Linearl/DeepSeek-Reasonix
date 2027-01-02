@@ -79,11 +79,14 @@ var (
 	sessionReplayCacheHitsFull    atomic.Uint64 // 纯命中（零解码）
 	sessionReplayCacheHitsResumed atomic.Uint64 // 增长续放（只解码增量）
 	sessionReplayCacheSeeds       atomic.Uint64 // 干净全量重放入缓存
-	sessionReplayCacheMissNoEntry atomic.Uint64 // 无条目（首读）
-	sessionReplayCacheMissShrunk  atomic.Uint64 // 真变化：日志缩小（轮转/重写压缩）
-	sessionReplayCacheMissRewrote atomic.Uint64 // 真变化：同尺寸 mtime 变（同尺寸改写）
-	sessionReplayCacheMissDirty   atomic.Uint64 // 增长续放遇脏尾/错误 → 回退全量
-	sessionReplayCacheMissFullErr atomic.Uint64 // 全量重放本身报错（拒付/超限，不入缓存）
+	// tl2676 写侧续体计数：全量 replace 写成功后由 seedSessionReplayCacheFromReplaceWrite
+	// 固化条目的次数（与读侧 seeds 分列——验收按「写后读=纯命中」归因）。
+	sessionReplayCacheSeedsFromSave atomic.Uint64
+	sessionReplayCacheMissNoEntry   atomic.Uint64 // 无条目（首读）
+	sessionReplayCacheMissShrunk    atomic.Uint64 // 真变化：日志缩小（轮转/重写压缩）
+	sessionReplayCacheMissRewrote   atomic.Uint64 // 真变化：同尺寸 mtime 变（同尺寸改写）
+	sessionReplayCacheMissDirty     atomic.Uint64 // 增长续放遇脏尾/错误 → 回退全量
+	sessionReplayCacheMissFullErr   atomic.Uint64 // 全量重放本身报错（拒付/超限，不入缓存）
 	// tl2171 磁盘游标续放命中（重启首载跨进程桥）：内存缓存 miss 时 cursor
 	// 锚全等 → checkpoint 基态 + offset 断点续放。独立计数器+独立 getter，
 	// 不动 tl2169 统计签名；`cache: load` 行上以 reason=hit detail=cursor_disk
@@ -160,6 +163,10 @@ type sessionReplayCacheLoadObs struct {
 	resumedBytes int64
 	resumedMs    int64
 	start        time.Time
+	// mute silences the observation line for callers that run the decision
+	// body only for its side effects (the tl2676 lock-hold prewarm): the
+	// locked pass still emits exactly one line per user-facing load.
+	mute bool
 }
 
 func (obs *sessionReplayCacheLoadObs) noteResumed(fresh os.FileInfo, lastGoodEnd int64, resumeStart time.Time) {
@@ -178,7 +185,7 @@ func (obs *sessionReplayCacheLoadObs) noteResumed(fresh os.FileInfo, lastGoodEnd
 // 4MB 滚动窗按此速率可保留数日；若出现 turn 风暴级连击，收敛手段（命中侧降
 // 采样+行内累计计数）留作后续有读数时的小件，本件先保逐事件精度。
 func logSessionReplayCacheLoad(obs sessionReplayCacheLoadObs, messages int, err error) {
-	if obs.reason == "" {
+	if obs.reason == "" || obs.mute {
 		return
 	}
 	if !sessionReplayCacheLoadReasonRegistered(obs.reason) {
@@ -547,9 +554,9 @@ func replaySessionEventLogForReadObserved(ctx context.Context, logPath string, l
 				return res, nil
 			}
 		}
-		// 脏续放/续放后 stat 失败：回退全量重放。hasher 已预喂前缀，全量
-		// 重放内部对 replace 记录 rehash 会重启累积；对无 replace 开头的日志
-		// （非典型）显式 rehash 最终结果兜底，保证与单次全量重放逐位一致。
+		// 脏续放/续放后 stat 失败：回退全量重放（hasher rehash 兜底）。tl2676:
+		// 走播种式全量——改写形态把旧断点变成新文件记录中部，裸全量不重种
+		// 即条目带毒每读全价（现场 128 条 resume_dirty 连环即此）。
 		sessionReplayCacheMissDirty.Add(1)
 		obs.reason = replayLoadSaveBump
 		switch {
@@ -560,7 +567,7 @@ func replaySessionEventLogForReadObserved(ctx context.Context, logPath string, l
 		default:
 			obs.detail = "resume_stale" // re-stat 失败或 records 未增长
 		}
-		full, fullErr := replaySessionEventLogWithContext(ctx, logPath, limits, newSessionTranscriptHasher())
+		full, fullErr := replayFullAndMaybeSeed(ctx, key, logPath, limits, newSessionTranscriptHasher())
 		// 无条件 rehash 兜底：错误路径上调用方 hasher 不再被消费（load 链即
 		// 刻返回错误），rehash 仅保证不留半截前缀累积状态。
 		hasher.rehash(full.msgs)

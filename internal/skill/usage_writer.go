@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -182,6 +184,11 @@ func pendingUsageGap(dir string) int64 {
 
 func usageGap(dir string) (int64, error) {
 	dir = filepath.Clean(dir)
+	// tl2076 form: usage dirs come from the stats dir and never carry ".." —
+	// fail-closed on traversal shapes (CodeQL go/path-injection DotDotCheck barrier).
+	if strings.Contains(dir, "..") {
+		return 0, fmt.Errorf("usage gap: traversal in dir %q", dir)
+	}
 	at := pendingUsageGap(dir)
 	for _, path := range []string{filepath.Join(dir, "gap"), dir + ".gap"} {
 		info, err := os.Stat(path)
@@ -208,6 +215,11 @@ func (w *usageWriter) persistGap(at int64) error {
 
 func recordUsageGap(dir string, ev usageWrite) {
 	dir = filepath.Clean(dir)
+	// tl2076 form: fail-closed on traversal shapes (CodeQL go/path-injection DotDotCheck barrier).
+	if strings.Contains(dir, "..") {
+		slog.Warn("skill usage: recording failed", "operation", ev.op, "failures", usageFailures.Add(1), "marker_saved", false)
+		return
+	}
 	usageWriters.Lock()
 	at := max(usageWriters.gaps[dir], ev.at)
 	usageWriters.gaps[dir] = at

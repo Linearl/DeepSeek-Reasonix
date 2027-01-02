@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"os"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
+	"reasonix/internal/secrets"
 )
 
 // Task 1022 (994 方案二): the ask routing decision made explicit.
@@ -154,21 +156,12 @@ func cascadeAskWaitFor(configured time.Duration) time.Duration {
 //     without behavior archaeology.
 func routeAsk(in askRouteInputs) AskRoute {
 	route := routeAskDecision(in)
-	log.Printf("[ask-route] routeAsk → %s (reason=%s risk=%s autopilot=%v grant=%v heartbeatTurn=%v cascadeLive=%v hopExhausted=%v heartbeat=%v responder=%v liveness=%v cascadeWait=%s task=1022)",
-		sanitizeLogValue(route.Channel.String()), sanitizeLogValue(route.Reason), sanitizeLogValue(askRouteRiskName(in.risk)), in.autopilot, in.explicitGrant,
+	log.Print(secrets.Redact(fmt.Sprintf("[ask-route] routeAsk → %s (reason=%s risk=%s autopilot=%v grant=%v heartbeatTurn=%v cascadeLive=%v hopExhausted=%v heartbeat=%v responder=%v liveness=%v cascadeWait=%s task=1022)",
+		route.Channel.String(), route.Reason, askRouteRiskName(in.risk), in.autopilot, in.explicitGrant,
 		in.heartbeatTurn, in.cascadeLive, in.hopExhausted,
 		in.source.Heartbeat, in.source.AskResponder, in.source.Liveness,
-		in.cascadeWait)
+		in.cascadeWait)))
 	return route
-}
-
-// sanitizeLogValue masks potentially sensitive content in log values to
-// prevent clear-text logging of secrets (CodeQL go/clear-text-logging).
-func sanitizeLogValue(s string) string {
-	if len(s) > 64 {
-		return s[:32] + "…[truncated]"
-	}
-	return s
 }
 
 func routeAskDecision(in askRouteInputs) AskRoute {
