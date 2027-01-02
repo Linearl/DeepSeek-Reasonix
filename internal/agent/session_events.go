@@ -1068,7 +1068,7 @@ func repairSessionEventLogTail(sessionPath string) error {
 	if err != nil {
 		return err
 	}
-	if replay.lastGoodEnd >= replay.size {
+	if replay.lastGoodEnd >= replay.size || sessionEventRepairTailHealthy(path, &replay) { // tl2676 空白尾隙非损伤
 		return nil
 	}
 	// Salvage the bytes the truncation below discards. A torn tail is usually

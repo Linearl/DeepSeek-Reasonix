@@ -366,17 +366,18 @@ func sessionEventCursorResume(
 	res, resErr = replaySessionEventLogResumed(ctx, logPath, c.NextOffset, base, limits, hasher)
 	if resErr != nil || res.damaged || res.recoveredFromReplace || res.records <= 0 {
 		// 坏行/错误语义与 tl2169 脏续放同款：回退全量重放（damaged 可见性
-		// 不变），hasher 以 rehash 兜底（无 replace 开头的非典型日志）。
-		full, fullErr := replaySessionEventLogWithContext(ctx, logPath, limits, newSessionTranscriptHasher())
+		// 不变），hasher 以 rehash 兜底。tl2676: 走播种式全量，干净重建即
+		// 重种内存缓存，迟失效不留带毒条目。
+		full, fullErr := replayFullAndMaybeSeed(ctx, sessionGraphCacheKey(logPath), logPath, limits, newSessionTranscriptHasher())
 		hasher.rehash(full.msgs)
 		return full, fullErr, true, cursorMissResumeDirty
 	}
 	fresh, statErr := os.Stat(logPath)
 	if statErr != nil || fresh.IsDir() || fresh.Size() != c.LogSize || !fresh.ModTime().Equal(c.LogModTime) {
 		// 续放期间日志被动过：走全量重放回退（hasher 已提交，全量重放内部
-		// replace 会重启累积，非 replace 开头由 rehash 兜底）——结果通道同
-		// 脏续放，绝不以半截锚入缓存。
-		full, fullErr := replaySessionEventLogWithContext(ctx, logPath, limits, newSessionTranscriptHasher())
+		// replace 会重启累积，非 replace 开头由 rehash 兜底），绝不以半截锚
+		// 入缓存。tl2676: 同走播种式全量。
+		full, fullErr := replayFullAndMaybeSeed(ctx, sessionGraphCacheKey(logPath), logPath, limits, newSessionTranscriptHasher())
 		hasher.rehash(full.msgs)
 		return full, fullErr, true, cursorMissAnchorRaced
 	}

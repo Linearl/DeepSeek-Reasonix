@@ -412,6 +412,10 @@ func (b *StartupReads) LoadSession(path string) (*Session, error) {
 	}
 	tr := beginSessionLoadTrace("full", path)
 	tr.startup = b
+	// tl2676: 锁前预热读侧缓存（零行为权威：结果错误丢弃、不打点、不进
+	// 启动读数），锁内正式读退化为纯命中/小 delta 续放，大会话全量解码
+	// 不再把 save-path 锁整段占住；撕尾/竞态由锁内读给诚实结果。
+	prewarmSessionReplayCacheForLoad(tr.startupContext(), path)
 	lockStart := sessionLoadNow()
 	unlock, err := lockSessionSavePath(path, "load:full")
 	tr.record("lock", sessionLoadNow().Sub(lockStart))
@@ -437,6 +441,8 @@ func LoadSessionTail(path string) (*Session, error) {
 func (b *StartupReads) LoadSessionTail(path string) (*Session, error) {
 	tr := beginSessionLoadTrace("tail", path)
 	tr.startup = b
+	// tl2676: 与 LoadSession 同款锁前预热（tail 与 full 共享单条 schema-1 路径）。
+	prewarmSessionReplayCacheForLoad(tr.startupContext(), path)
 	lockStart := sessionLoadNow()
 	unlock, err := lockSessionSavePath(path, "load:tail")
 	tr.record("lock", sessionLoadNow().Sub(lockStart))
