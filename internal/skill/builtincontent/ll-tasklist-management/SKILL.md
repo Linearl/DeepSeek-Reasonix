@@ -30,7 +30,7 @@ python $tl list --status pending in_progress --limit 20
 2. `add "<标题>" --prio P1 --domain "<领域>"` 先立项。领域和优先级 P0–P3 必填。只取 `created` 行的真实返回号，忽略后续相似任务提示中的编号。禁止预判号。
 3. 用返回号写 UTF-8 原稿 `docs/reasonix/tasklist/任务书/tl<号>-body.md`。同号修订用 `-v2`、`-v3`，不覆盖原稿，不放临时目录。
 4. `edit <号> --body-file "docs/reasonix/tasklist/任务书/tl<号>-body.md"` 回写正文。路径相对当前目录，长文和含反引号的正文优先使用文件。
-5. `show <号>` 核对正文和状态，再运行 `doctor`。新立项或储备保持 pending，领取并实际开工才转 in_progress。
+5. `show <号>` 核对正文和状态，再运行 `doctor`。未排期的新立项或储备保持 pending，领取并实际开工才转 in_progress；直接排入在推进包的件须随即转 in_progress（见「版本排期」）。
 
 任务书应能脱离原对话执行。写清五点，短任务可合并段落。
 
@@ -48,11 +48,14 @@ python $tl list --status pending in_progress --limit 20
 | 查看某包全量任务 | `list --target <包号> --limit 0`，包号填数字 |
 | 查看未排期待办 | `list --target none --status pending --limit 0`，去掉状态筛选可查全部未排期任务 |
 | 登记新包 | `version add <包号>`，初始为 planned |
-| 排入、改排或撤出 | `set <号> --target <包号>` 或 `set <号> --target clear`。只改排期时省略状态和备注 |
-| 已成功出包 | 核对实际范围后执行 `version lock <包号> --version <版本串> --date YYYY-MM-DD`，复查 released |
+| 排入、改排或撤出 | `set <号> --target <包号>` 或 `set <号> --target clear`。只改排期时省略状态和备注。排期本身不拦 pending，排入未来包的储备件可保持 pending |
+| 核对某包排期 | `check --target <包号>` 列该包 pending 件与状态分布，有则退出码 1；`--fix` 把列出的件批量转 in_progress |
+| 已成功出包 | 核对实际范围后执行 `version lock <包号> --version <版本串> --date YYYY-MM-DD`，复查 released。该包仍有 pending 时拒绝锁定并列清单；确要带 pending 出包加 `--force`（变更日志记 force） |
 | 同包返修重出 | 重出成功后执行 `version set <原包号> --version <新版本串> --date YYYY-MM-DD`，保留原包号、已发布状态与任务归属 |
 
 已发布包禁止新排入、改走或清空目标。不要为消除差异擅自解锁。目标包表达计划。实际交付核对构建提交、release notes 和台账，装机验收查交验板与 tl。GC 跨端依赖在正文互引任务号。未指定目标包就留空，勿据优先级猜包号。
+
+**在推进的包不得留 pending**（20270102 用户口径）：纳入即承诺本包交付，开工或候派转 in_progress，冻结转 blocked 并写明解锁条件。开发中随时跑 `check --target <包号>` 核对并转状态；出包锁定时该包仍有 pending 会被拒。
 
 ## 状态与备注
 
