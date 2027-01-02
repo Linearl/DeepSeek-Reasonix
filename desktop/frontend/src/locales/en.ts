@@ -1974,6 +1974,8 @@ export const en = {
   "ask.justChatDesc": "Submit empty answers and continue the conversation.",
   "ask.skipQuestion": "Skip this question",
   "ask.bgToast": "A question is waiting in another tab",
+  // tl2670: one-shot notice for the unrecognized organization version fail-open.
+  "notice.projectOrgVersionDegraded": "Newer organization data detected — running in basic mode; sessions and records are unaffected.",
 
   // clear context confirmation
   "clearContext.title": "Clear current context",

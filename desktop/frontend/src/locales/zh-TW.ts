@@ -1503,6 +1503,8 @@ export const zhTW: Record<DictKey, string> = {
   "ask.justChatDesc": "提交空回答並繼續對話。",
   "ask.skipQuestion": "跳過本題",
   "ask.bgToast": "另一個分頁有問待答",
+  // tl2670：組織投影版本不識別 fail-open 的一次性告知。
+  "notice.projectOrgVersionDegraded": "偵測到新版分組資料，已按基本模式執行；會話與記錄不受影響",
 
   // 歷史抽屜
   "history.title": "歷史",
