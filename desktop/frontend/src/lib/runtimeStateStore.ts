@@ -65,6 +65,19 @@ export function selectRuntime(session?: RuntimeSession) {
   };
 }
 
+// tl2671: the delegated cascade wait is the one waiting_user face with no
+// answerable panel — markCascadeWaitBegin stamps TurnWaitingUser into the turn
+// ledger while deliberately skipping the live stream, and the controller holds
+// no pending prompt during the delegated wait (internal/control/turn_events.go).
+// The snapshot alone therefore discriminates it from a local ask/approval wait
+// (same turnStatus, but pendingPrompt=true and a panel is on screen). This is
+// the composer banner gate; callers additionally exclude unknown/finishing
+// projections. It clears itself the moment the turn leaves waiting_user
+// (resume or terminal) — no sticky residue by construction.
+export function selectCascadeWaitStall(state?: RuntimeState): boolean {
+  return Boolean(state && state.turnStatus === "waiting_user" && !state.pendingPrompt);
+}
+
 // 981 二轮（候选2，残余放大链 B）：runtime 通道此前零节流——活跃轮次每次
 // thinking↔streaming 翻转都 commit→notify（无上限），每个订阅方（侧栏
 // FolderActivity 逐文件夹、useRuntimeState 的停止按钮、远端树合并）都整轮

@@ -197,6 +197,11 @@ const noticeCodeKeys: Record<string, DictKey> = {
   // 有界重发提醒（info）各占一码，分别取词典。
   malformed_tool_call: "notice.malformedToolCall",
   malformed_tool_call_retry: "notice.malformedToolCallRetry",
+  // tl2671（tl2521 A-3 遗留）：级联审批转发到任务来源会话后，本轮有界等待
+  // （markCascadeWaitBegin 刻意不推 live stream，此 notice 是唯一发布的可见
+  // 行）——code 无映射时英文长句直出，三语键在 locales。等待中的实时状态条
+  // 见 Composer（composer.cascadeWaitBanner，判据 waiting_user 且无面板）。
+  cascade_ask_wait: "notice.cascadeAskWait",
 };
 
 // tl1459: Goal lifecycle notices. The backend emits one goal_* notice every

@@ -694,3 +694,4 @@ assertBudget("initial raw JavaScript and CSS", rawInitialBytes, rawInitialBudget
 // [fork note] 2026-09-15: measured 1102.2 KiB raw - same pre-existing growth as the
 // gzip budget above; re-set from the measured value with headroom.
   // 2520: raw ratchet step widened to ~+10 KiB (user 2026-09-20). Merge batch measured 2511.8 (tasks 185/181/collab frontend).
+

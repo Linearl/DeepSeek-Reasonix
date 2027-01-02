@@ -1420,6 +1420,16 @@ export const en = {
   "composer.guidanceBatchDismiss": "Discard {n}",
   "composer.guidanceDragHint": "Drag to reorder",
   "composer.guidanceEditingBanner": "Editing queued guidance {n} — send to save, Esc to cancel",
+  // tl2671: the composer-status strip for a delegated cascade wait. The turn
+  // is blocked on the task source's approval with no answerable panel (the
+  // controller holds no pending prompt), so this strip is the only face that
+  // says what the wait is, how long it has run, and that the user is free to
+  // do something else. The ~10 min bound mirrors DefaultCascadeAskWait
+  // (internal/control/ask_route.go over internal/agent/ask_risk.go); a shorter
+  // env override only makes the copy conservative, never wrong.
+  "composer.cascadeWaitBanner": "Waiting for the parent session's approval · elapsed {elapsed} (bounded, ~10 min max). Feel free to work on something else — Esc or Stop cancels this turn.",
+  "composer.cascadeWaitElapsedMinutes": "{n} min",
+  "composer.cascadeWaitElapsedUnder": "under 1 min",
   "composer.parkedStartupDraftBanner": "An unsent draft has been parked",
   "composer.parkedDraftReclaim": "Reclaim",
   "composer.parkedDraftDiscard": "Dismiss",
@@ -5939,6 +5949,11 @@ export const en = {
   // tl1707（外部 issue #103）：模型把工具调用标记当普通文本输出，工具未被执行。
   "notice.malformedToolCall": "The model's tool call arrived as malformed raw markup instead of a structured call; the tools were not executed.",
   "notice.malformedToolCallRetry": "Asking the model to re-send the tool call through the structured channel (one attempt only).",
+  // tl2671: the cascade_ask_wait audit notice (markCascadeWaitBegin, the one
+  // notice that IS published while the delegated wait skips the live stream).
+  // Says what the turn is waiting on, the bounded duration, and that the wait
+  // is cancellable — the transcript half of the tl2521 A-3 "silent wait" fix.
+  "notice.cascadeAskWait": "Question forwarded to the parent session for approval; this turn pauses until it decides (bounded, ~10 min max). You can do other things meanwhile — Esc or Stop cancels the wait.",
   "notice.executorHandoff": "The assistant answered before taking action; asking it to use the required tools.",
   "notice.toolBudget": "Tool round limit reached; asking the assistant to summarize progress.",
   "notice.promptQueued": "A question is waiting for you to answer the prompt ahead of it.",

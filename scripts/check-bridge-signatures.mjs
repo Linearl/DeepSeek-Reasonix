@@ -278,6 +278,7 @@ const EXPECTED_NAMESPACE_CLASS_COUNTS = {
   // tl2657 定向 regen 同笔现形 CompletedRead/PausedRead/ReadCompletion/ReadPause
   // 只读 DTO 四类亦在列；双棒独立收口同值 20，滚合合一留痕）。
   main: 255, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 20,
+  // tl2671 build 门独立同笔收口 provider 16→20（三棒同值，滚合合一）。
   skill: 3, // tl2613: UsageReport, UsageItem, UsageRecord.
   session: 28, settingsview: 31, stats: 3, tabcore: 18, taskcatalog: 2,
   taskmonitor: 4, theme: 10, turnevent: 1, window: 1, workflow: 12, worktree: 6,
