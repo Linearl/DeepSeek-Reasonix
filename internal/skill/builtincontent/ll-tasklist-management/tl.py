@@ -1658,7 +1658,54 @@ def cmd_sync(a) -> int:
 
 # ---------------- 一致性校验 ----------------
 
+def _pack_pending_rows(c, pack):
+    """某包下 status=pending 的件（排期守卫单一数据源：check --target 与 version lock 共用）。"""
+    return c.execute("SELECT num, priority, title FROM tasks WHERE target_pack=? AND status='pending' "
+                     "ORDER BY priority, num", (pack,)).fetchall()
+
+
+def _print_pending(pend):
+    for r in pend:
+        print("  tl%-5d %-3s %s" % (int(r["num"]), r["priority"] or "-", (r["title"] or "")[:60]))
+
+
+def _check_pack(a) -> int:
+    """按包排期检查（20270102 用户口径）：在推进的包不得留 pending——纳入即承诺交付，
+    开工/候派转 in_progress，冻结转 blocked。排入未来包的储备件保持 pending 合理，所以
+    `set --target` 不拦，由本检查显式按包核对。默认只读；--fix 才把列出的 pending 逐件
+    走 cmd_set 转 in_progress（changelog 同常规流转）。退出码：有 pending=1（可作脚本门禁）。"""
+    pack = a.target
+    c = conn()
+    try:
+        if not _has_versions(c) or not c.execute(
+                "SELECT 1 FROM versions WHERE pack=?", (pack,)).fetchone():
+            print("错误：包 %d 不在 versions 表（先 `tl version list` 核对包号）" % pack, file=sys.stderr)
+            return 1
+        pend = _pack_pending_rows(c, pack)
+        dist = {r["status"]: int(r["n"]) for r in c.execute(
+            "SELECT status, COUNT(*) n FROM tasks WHERE target_pack=? GROUP BY status", (pack,)).fetchall()}
+    finally:
+        close(c)
+    print("包%d 排期检查：%d 件（%s）" % (pack, sum(dist.values()), " / ".join(
+        "%s %d" % (k, dist[k]) for k in sorted(dist)) or "无任务"))
+    if not pend:
+        print("[ok] 无 pending 件")
+        return 0
+    print("[FAIL] %d 件 pending（已排入包 %d 却未开工/未冻结）：" % (len(pend), pack))
+    _print_pending(pend)
+    if not a.fix:
+        print("  => 转法：开工/候派 `tl set <号> in_progress`，冻结 `tl set <号> blocked --note \"<解锁条件>\"`；"
+              "全部转 in_progress 加 --fix")
+        return 1
+    ok = sum(1 for r in pend if cmd_set(argparse.Namespace(
+        num=int(r["num"]), status="in_progress", note=a.note or "", target=None)) == 0)
+    print("fixed: %d/%d 件 pending -> in_progress" % (ok, len(pend)))
+    return 0 if ok == len(pend) else 1
+
+
 def cmd_check(a) -> int:
+    if getattr(a, "target", None) is not None:
+        return _check_pack(a)
     c = conn()
     bad = 0
     try:
@@ -1911,11 +1958,31 @@ def cmd_version(a) -> int:
                 return 0
             if not new_ver:
                 print("[warn] 未提供 --version 且表中无版本号——按「已出包但版本待补」锁定；出包收尾请补 `tl version set %d --version <串>`" % a.pack)
+            # 20270102 排期守卫：出包时该包不得留 pending（纳入即承诺交付）。默认拒并列
+            # 清单，--force 放行且 changelog 记 force；幂等 no-op 分支在前，已锁定包不受影响。
+            pend = _pack_pending_rows(c, a.pack)
+            forced = False
+            if pend:
+                print("[FAIL] 包%d 仍有 %d 件 pending，出包锁定被拒：" % (a.pack, len(pend)))
+                _print_pending(pend)
+                if not getattr(a, "force", False):
+                    print("  => 先转：`tl set <号> in_progress`（开工/候派）/ `tl set <号> blocked --note \"<解锁条件>\"`"
+                          "（冻结）/ `tl set <号> --target <下一包>`（改排）；确要带 pending 出包加 --force",
+                          file=sys.stderr)
+                    return 1
+                forced = True
+                print("[warn] --force：带 %d 件 pending 锁定（changelog 记 force）" % len(pend))
+            n_ip = int(c.execute("SELECT COUNT(*) FROM tasks WHERE target_pack=? AND status='in_progress'",
+                                 (a.pack,)).fetchone()[0])
+            if n_ip:
+                print("[warn] 包%d 锁定时仍有 %d 件 in_progress（代码未合入即不在包内）——出包后按验收分流"
+                      "（done/watching/verified 或改排下一包）" % (a.pack, n_ip))
             c.execute("UPDATE versions SET status='released', version=?, release_date=? WHERE pack=?",
                       (new_ver, new_date, a.pack))
             c.commit()
             _log_change(0, "version_lock", "%s/%s" % (row["status"], row["version"] or ""),
-                        "released/%s %s" % (new_ver, new_date))
+                        "released/%s %s%s" % (new_ver, new_date,
+                                               " [force:pending=%d]" % len(pend) if forced else ""))
             print("locked: 包%d → released（%s %s）；该包 target 已锁定，拒改/拒新排"
                   % (a.pack, new_ver or "（版本待定）", new_date or "（日期待定）"))
             return 0
@@ -2530,7 +2597,11 @@ def build():
     s.add_argument("--dry-run", action="store_true", help="只看差异不写入")
     s.set_defaults(fn=cmd_sync)
 
-    s = sub.add_parser("check", help="一致性校验")
+    s = sub.add_parser("check", help="一致性校验；带 --target <包号> 时改做按包排期检查（列 pending 件）")
+    s.add_argument("--target", type=int, default=None, metavar="PACK",
+                   help="按包排期检查：列出该包 pending 件（在推进的包不得留 pending）；有则 rc=1")
+    s.add_argument("--fix", action="store_true", help="把列出的 pending 逐件转 in_progress（默认只报告）")
+    s.add_argument("--note", default="", help="--fix 时写入的备注（默认空）")
     s.set_defaults(fn=cmd_check)
 
     s = sub.add_parser("commit", help="git 提交（tl 是独立仓库，手动提交保数据安全）")
@@ -2583,10 +2654,11 @@ def build():
     v.add_argument("--from-xlsx", required=True, help="矩阵 xlsx 路径（读「总览」页）")
     v.add_argument("--apply", action="store_true", help="真正执行（默认 dry-run）")
     v.set_defaults(fn=cmd_version)
-    v = vsub.add_parser("lock", help="出包收尾：包置 released + 写 version/date（幂等；锁定后该包 target 拒改/拒新排）")
+    v = vsub.add_parser("lock", help="出包收尾：包置 released + 写 version/date（幂等；锁定后该包 target 拒改/拒新排；该包仍有 pending 默认拒）")
     v.add_argument("pack", type=int, help="包号")
     v.add_argument("--version", default=None, help="版本串（如 1.38.3-20261222-2020；缺省保留表中现值）")
     v.add_argument("--date", default=None, help="出包日期 YYYY-MM-DD（缺省保留表中现值）")
+    v.add_argument("--force", action="store_true", help="该包仍有 pending 时强制锁定（changelog 记 force）")
     v.set_defaults(fn=cmd_version)
     v = vsub.add_parser("set", help="改版本元数据（同包返修重出/勘误：version/date/status/note）")
     v.add_argument("pack", type=int, help="包号")
