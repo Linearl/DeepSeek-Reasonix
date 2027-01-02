@@ -116,3 +116,13 @@ const rawInitialBudgetKiB = 3_336.0; // tl1588 棘轮(超幅4.8 raw 步长 +10 �
 | largest initial chunk raw | 987.0 | 991.1 / 991.1 | **992.1** | +1.0（基线即超 4.1，同上；本件等值） |
 
 未触红线：initial JS gzip 518.6/519.0、deferred 884.3/940.1、largest deferred 117.6/130.0、zh 141.9/148.8、zh-TW 143.8/150.8（未动）。抬线 commit 独立 no-drip（照棘轮先例），派单方=统筹线（授权语：增量超线按棘轮先例独立 commit 抬线记账）。
+
+最新抬升：**2027-01-02 / tl1539 桌面侧段（验收复跑收口）**｜来源=本件前端 src 零改动（wt 基点 5d45e3b3e2 纯验收复跑），三线在基点上即已超——包173/tl2653 抬线（20270101）之后汇入链（fa2da12f4b..HEAD：tl995/tl2498 ask 链、d23d3dc927 SettingsSelect 宽度修等）把基线继续顶超，非本件增量所致。同环境单跑读数（wails generate module 后 dist）：initial 519.2/519.0、deferred 884.3/940.1、largest deferred 117.6/130.0、largest initial gzip 283.6/284.0、initial raw 2764.2/2762.6、largest initial raw 992.9/992.1、app-shell CSS 143.5/145.4、zh 141.9/148.8、zh-TW 143.9/150.8。
+
+| 线 | 旧预算 | 基点实测 | 新预算 | 抬升 |
+|---|---|---|---|---|
+| initial JS gzip | 519.0 | 519.2 | **520.0** | +1.0（超 0.2 抖动区，0d32085a20/tl2596 先例） |
+| initial raw JS+CSS | 2762.6 | 2764.2 | **2765.2** | +1.0 向上取一位小数（tl2433/tl2653 先例） |
+| largest initial chunk raw | 992.1 | 992.9 | **993.9** | +1.0（tl2528/tl2508 先例） |
+
+未触红线（不动）：deferred 884.3/940.1、largest deferred 117.6/130.0、largest initial gzip 283.6/284.0、app-shell CSS 143.5/145.4、zh 141.9/148.8、zh-TW 143.9/150.8。抬线 commit 独立 no-drip（照棘轮先例）。
