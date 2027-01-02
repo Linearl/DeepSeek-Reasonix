@@ -317,6 +317,11 @@ type Controller struct {
 	// deliberately separate from the autopilot high-risk wait. 0 = default
 	// (cascadeAskWaitFor: env override or DefaultCascadeAskWait).
 	cascadeAskWait time.Duration
+	// cascadeApprovalWait (tl2681): the forwarded APPROVAL's wait bound —
+	// its own lane, deliberately shorter than the ask hop's (an approval has
+	// no auto-decide fallback). 0 = default (cascadeApprovalWaitFor: env
+	// override or DefaultCascadeApprovalWait).
+	cascadeApprovalWait time.Duration
 	// onFallbackSwitch (task 242) swaps the session's model to the configured
 	// fallback after a quota-class error exhausts the sampling retries. The
 	// controller only decides WHEN (quota + target live + not already on the
@@ -1076,6 +1081,11 @@ type Options struct {
 	// DefaultCascadeAskWait) — the cascade's own semantic, never the
 	// autopilot high-risk wait.
 	CascadeAskWait time.Duration
+	// CascadeApprovalWait (tl2681) overrides the forwarded APPROVAL's wait.
+	// 0 keeps the approval-lane default (env
+	// REASONIX_CASCADE_APPROVAL_WAIT_SECONDS or DefaultCascadeApprovalWait,
+	// 60s). The ask hop's CascadeAskWait is untouched.
+	CascadeApprovalWait time.Duration
 	// OnFallbackSwitch (task 242) executes the model swap to the fallback
 	// target when the controller has decided a quota error qualifies. Host-
 	// injected because the swap is a host-layer rebuild; selfPath says WHICH
@@ -1240,6 +1250,7 @@ func New(opts Options) *Controller {
 		askApproval:                       opts.AskApprovalRecorder,
 		onCascadeSourceCapability:         opts.OnCascadeSourceCapability,
 		cascadeAskWait:                    opts.CascadeAskWait,
+		cascadeApprovalWait:               opts.CascadeApprovalWait,
 		onFallbackSwitch:                  opts.OnFallbackSwitch,
 		writeAccess:                       newControllerWriteAccess(opts),
 		sessionRecoveryMeta:               opts.SessionRecoveryMeta,

@@ -34,7 +34,7 @@ func captureCascadeSlog(t *testing.T) *strings.Builder {
 
 func cascadeDecisionController(selection string) *Controller {
 	sink := &noticeSink{}
-	return &Controller{
+	c := &Controller{
 		sink:         sink,
 		approvalTier: ApprovalTierHuman,
 		onCascadeDelegate: func(string) (agent.Asker, string, bool) {
@@ -43,6 +43,11 @@ func cascadeDecisionController(selection string) *Controller {
 			}), "sc_parent_src", true
 		},
 	}
+	// tl2681: ask mode keeps approvals local — the parent-side decision audit
+	// runs in the auto posture (the zero-value manager normalizes to ask, and
+	// the local fallback would register into a zero-value manager's nil maps).
+	c.approval.setMode(ToolApprovalAuto)
+	return c
 }
 
 func TestCascadeParentDecisionApprovedIsLogged(t *testing.T) {

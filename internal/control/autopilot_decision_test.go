@@ -10,6 +10,7 @@ import (
 
 	"reasonix/internal/agent"
 	"reasonix/internal/event"
+	"reasonix/internal/permission"
 )
 
 func startCountedApproval(ctx context.Context, c *Controller, executed *atomic.Int32) <-chan error {
@@ -74,8 +75,15 @@ func TestAutopilotCascadeDecision(t *testing.T) {
 					t.Fatal("source turn did not start")
 				}
 				synctest.Wait()
-				child := New(Options{Sink: event.Discard})
+				child := New(Options{
+					Sink: event.Discard,
+					// tl2681: the forwarded-decision matrix runs auto; the
+					// explicit write_file ask rule keeps the approval alive
+					// there (auto would clear an unruled write at the gate).
+					Policy: permission.New("ask", nil, []string{"write_file"}, nil),
+				})
 				defer child.Close()
+				child.SetToolApprovalMode(ToolApprovalAuto)
 				child.onCascadeDelegate = func(string) (agent.Asker, string, bool) {
 					// grant-d 契约：MessageID 绑定首次准入投递（与
 					// delegatedApprovalContext 注入的 approvalSource.messageID

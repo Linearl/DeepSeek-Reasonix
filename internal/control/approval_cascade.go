@@ -144,11 +144,26 @@ func (c *Controller) askApprovalSource(ctx context.Context, tool, subject, reaso
 	if agent.CascadeHopExhausted(ctx) {
 		return "", false, nil
 	}
+	// tl2681 (tl2678 D1): the tl2602 attended screen gates approvals too —
+	// ask mode never delegates the confirmation; an attended session keeps
+	// its approvals local. A-3 (2521) was exactly the unguarded path.
+	if c.ToolApprovalMode() == ToolApprovalAsk {
+		return "", false, nil
+	}
+	if !c.autopilot.Load() && c.approvalSender(ctx, c.SessionPath()).contact == "" {
+		return "", false, nil
+	}
 	delegate := c.approvalDelegate(ctx)
 	if delegate == nil {
 		return "", false, nil
 	}
-	route := cascadeRoute(askRouteInputs{source: delegate.source, cascadeWait: c.cascadeAskWaitFromContext()})
+	// tl2681 (tl2678 D2/R3): no mounted answer surface (LiveResponder) means
+	// nobody home — fail-closed local. Approval-only: the ask lane never
+	// reads this field (Non-goal: its routeAsk chain untouched).
+	if !delegate.source.LiveResponder {
+		return "", false, nil
+	}
+	route := cascadeRoute(askRouteInputs{source: delegate.source, cascadeWait: c.approvalCascadeWait()})
 	question := event.AskQuestion{
 		ID: "approval-" + tool, Header: tool, Prompt: approvalCascadePrompt(subject, reason),
 		Options: []event.AskOption{

@@ -11,7 +11,7 @@
     "layering": 3,
     "marker": 0,
     "narrative": 188,
-    "struct-state": 227,
+    "struct-state": 228,
     "test-file-size": 25044
   },
   "files": {
@@ -5097,10 +5097,10 @@
     "internal/control/controller.go": {
       "complexity": 49,
       "essay": 429,
-      "file-size": 7923,
+      "file-size": 7929,
       "function-size": 749,
       "narrative": 4,
-      "struct-state": 51
+      "struct-state": 52
     },
     "internal/control/controller_recovery_lifecycle_1352_test.go": {
       "essay": 6

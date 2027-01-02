@@ -84,7 +84,10 @@ func TestCascadeGrantApprovalRoundTrip(t *testing.T) {
 			renew := tc.before
 			child := control.New(control.Options{
 				SessionDir: dir, SessionPath: sessionFileWithContact(t, dir, "target", "sc_c"),
-				Runner: ag, Executor: ag, Policy: permission.New("ask", nil, nil, nil), ApprovalTimeout: 5 * time.Second,
+				// tl2681: the explicit ask rule keeps the fallback panel
+				// interactive in the auto posture (rule hits are never
+				// auto-drained) while delegated hops clear the ask-mode gate.
+				Runner: ag, Executor: ag, Policy: permission.New("ask", nil, []string{"write_file"}, nil), ApprovalTimeout: 5 * time.Second,
 				Autopilot: tc.grace, AutopilotMaxRuntime: time.Minute, AutopilotApprovalGrace: time.Millisecond, ApprovalTier: control.ApprovalTierParent,
 				OnCascadeDelegate: cascadeDelegateFor,
 				OnCascadeSourceCapability: func(source string) *control.CascadeSource {
@@ -105,10 +108,14 @@ func TestCascadeGrantApprovalRoundTrip(t *testing.T) {
 			})
 			t.Cleanup(child.Close)
 			child.EnableInteractiveApproval()
+			// tl2681: EnableInteractiveApproval pins ask mode — the delegated
+			// child runs auto, and the source tab "a" stays focused so its
+			// capability declares a live answer surface (reads activeTab).
+			child.SetToolApprovalMode(control.ToolApprovalAuto)
 			old := cascadeApp
 			cascadeApp = &App{topicState: desktopTopicState, tabs: map[string]*WorkspaceTab{
 				"a": {ID: "a", Ctrl: parent}, "c": {ID: "c", Ctrl: child},
-			}}
+			}, activeTabID: "a"}
 			t.Cleanup(func() {
 				cascadeApp = old
 				cascadeGrantsMu.Lock()

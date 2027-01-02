@@ -61,15 +61,17 @@ func (s *cascadeStubAsker) Ask(ctx context.Context, questions []event.AskQuestio
 }
 
 // cascadeStubSource declares the task source's capability for routeAsk
-// (task 1022): a live, human, ask-responder source — the shape the old
-// fixtures used to get implicitly from the ambient switch alone.
+// (task 1022): a live, human, ask-responder source with a mounted answer
+// surface (tl2681 LiveResponder — the shape the old fixtures used to get
+// implicitly from the ambient switch alone; the approval lane's answer-
+// surface screen needs the declaration now).
 func cascadeStubSource() *CascadeSource {
-	return &CascadeSource{Contact: "src-contact", AskResponder: true, Liveness: true}
+	return &CascadeSource{Contact: "src-contact", AskResponder: true, Liveness: true, LiveResponder: true}
 }
 
 func delegatedApprovalContext(ctx context.Context, c *Controller, source string) context.Context {
 	c.onCascadeSourceCapability = func(contact string) *CascadeSource {
-		return &CascadeSource{Contact: contact, AskResponder: true, Liveness: true}
+		return &CascadeSource{Contact: contact, AskResponder: true, Liveness: true, LiveResponder: true}
 	}
 	return context.WithValue(ctx, approvalSourceKey{c, c.SessionPath()}, approvalSource{contact: source, messageID: "test-message"})
 }
@@ -77,6 +79,10 @@ func delegatedApprovalContext(ctx context.Context, c *Controller, source string)
 func cascadeAskFixture(t *testing.T, stub *cascadeStubAsker) *Controller {
 	t.Helper()
 	c := New(Options{Sink: &askProbeSink{}, SessionDir: t.TempDir(), ApprovalTimeout: 120 * time.Millisecond})
+	// tl2681: the ask-mode gate keeps an approval on its local panel, so the
+	// cascade-mechanics fixtures must run in a non-ask posture (auto) — the
+	// same reason cascadeAutopilotFixture exists for tl2602.
+	c.SetToolApprovalMode(ToolApprovalAuto)
 	wireCascadeStub(c, stub)
 	return c
 }
@@ -101,6 +107,8 @@ func cascadeAutopilotFixture(t *testing.T, stub *cascadeStubAsker) *Controller {
 		Sink: &askProbeSink{}, SessionDir: t.TempDir(), ApprovalTimeout: 120 * time.Millisecond,
 		Autopilot: true, AutopilotMaxRuntime: time.Minute,
 	})
+	// tl2681: ask mode never forwards approvals — mechanics tests run auto.
+	c.SetToolApprovalMode(ToolApprovalAuto)
 	wireCascadeStub(c, stub)
 	return c
 }
