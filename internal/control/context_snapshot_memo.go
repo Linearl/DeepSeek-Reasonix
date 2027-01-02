@@ -33,24 +33,27 @@ type controllerSnapshotMemoKey struct {
 
 // contextSnapshotMemo (tl2255) memoizes whole ContextMaintenanceSnapshot
 // results on the controller, keyed on controllerSnapshotMemoKey, and
-// singleflights concurrent same-key computes. This is the biggest leg of the
-// 7-15s tab-switch gauge read (issue #51): the desktop polls this binding from
-// the switch-tab ancillary batch AND the 60s usage poll, and every poll used
-// to re-walk the full transcript (snapshot copy, token estimates, and — before
-// the tl2255 agent-side validity memo — the full covered-prefix hash). With
-// the memo, an unchanged transcript answers in lock time and the executor's
-// ContextMaintenanceSnapshot only runs when the key actually moved.
+// singleflights concurrent same-key computes — an unchanged transcript answers
+// in lock time and the executor's compute only runs when the key moved.
 //
-// Failure semantics: the memo only ever stores a COMPLETED compute. A compute
-// that is slow simply delays the store; callers time out above (the desktop
-// 2s cap) and fall back to their own last-good read, and the finished compute
-// still lands in the memo for the next caller — a slow-but-true read is never
-// lost, and a failed/abandoned read never poisons the cache (验收 4).
+// tl2672 SWR: on a live session the key moves between EVERY pair of reads, so
+// each miss paid a synchronous full compute that a real machine turns into
+// 2s-cap timeouts (compaction replay / provider streaming / save contention,
+// 20270102 现场). Once the last synchronous compute is known-slow
+// (lastComputeTook ≥ contextSnapshotSWRThreshold), a key-moved read returns
+// the armed snapshot immediately (last-known value) and refreshes on a
+// throttled background singleflight; small sessions keep the synchronous
+// shape. Failure semantics unchanged: only COMPLETED computes land, and the
+// desktop 2s cap / notice fallback stay untouched (task 882).
 type contextSnapshotMemo struct {
 	mu    sync.Mutex
 	armed bool
 	key   controllerSnapshotMemoKey
 	snap  agent.ContextMaintenanceSnapshot
+	// tl2672 SWR bookkeeping: last synchronous compute duration (the
+	// do-not-block-again signal) and last refresh finish time (the throttle).
+	lastComputeTook time.Duration
+	lastRefreshAt   time.Time
 
 	// singleflight: one owner computes per key; concurrent same-key callers
 	// wait for done and re-read the memo (验收 5 — 并发同 version 读数单飞).
@@ -58,6 +61,16 @@ type contextSnapshotMemo struct {
 	inflightKey controllerSnapshotMemoKey
 	done        chan struct{}
 }
+
+// contextSnapshotSWRThreshold is the known-slow compute line: at or above it,
+// key-moved reads switch to last-known + background refresh. 300ms is well
+// under the desktop 2s cap and far above small-session computes.
+const contextSnapshotSWRThreshold = 300 * time.Millisecond
+
+// contextSnapshotSWRRefreshMinInterval throttles background refreshes on a
+// live session: at most one refresh per interval, so the singleflight never
+// spins hot while the key moves every few milliseconds.
+const contextSnapshotSWRRefreshMinInterval = 500 * time.Millisecond
 
 // lookup returns the memoized snapshot when the key matches.
 func (m *contextSnapshotMemo) lookup(key controllerSnapshotMemoKey) (agent.ContextMaintenanceSnapshot, bool) {
@@ -81,6 +94,12 @@ func (c *Controller) contextMaintenanceSnapshotMemoized() agent.ContextMaintenan
 func (m *contextSnapshotMemo) get(currentKey func() controllerSnapshotMemoKey, compute func() agent.ContextMaintenanceSnapshot) agent.ContextMaintenanceSnapshot {
 	key := currentKey()
 	if snap, ok := m.lookup(key); ok {
+		return snap
+	}
+	// tl2672 SWR: a known-slow compute behind a moved key answers from the
+	// armed last-known snapshot and refreshes in the background instead of
+	// blocking the read (semantics contract on the type comment).
+	if snap, ok := m.staleWhileRevalidate(key, compute); ok {
 		return snap
 	}
 	for {
@@ -108,6 +127,12 @@ func (m *contextSnapshotMemo) get(currentKey func() controllerSnapshotMemoKey, c
 		started := time.Now()
 		snap := compute()
 		took := time.Since(started)
+		// tl2672: remember how expensive the synchronous compute was — the
+		// SWR gate keys on this, so a session whose reads are cheap keeps the
+		// synchronous tl2255 shape forever.
+		m.mu.Lock()
+		m.lastComputeTook = took
+		m.mu.Unlock()
 
 		// Re-read the key AFTER the compute: if the transcript moved under us
 		// the snapshot describes the older moment, so it must NOT enter the
@@ -139,6 +164,66 @@ func (m *contextSnapshotMemo) get(currentKey func() controllerSnapshotMemoKey, c
 			"session", key.sessionPath)
 		return snap
 	}
+}
+
+// staleWhileRevalidate serves a key-moved read from the armed last-known
+// snapshot when the last synchronous compute is known-slow, launching (or
+// riding) the throttled background refresh. ok=false = gate did not fire.
+func (m *contextSnapshotMemo) staleWhileRevalidate(key controllerSnapshotMemoKey, compute func() agent.ContextMaintenanceSnapshot) (agent.ContextMaintenanceSnapshot, bool) {
+	m.mu.Lock()
+	if !m.armed || m.lastComputeTook < contextSnapshotSWRThreshold {
+		m.mu.Unlock()
+		return agent.ContextMaintenanceSnapshot{}, false
+	}
+	if m.computing {
+		// A refresh is already in flight — serve the armed value, never spin
+		// a second owner.
+		snap := m.snap
+		m.mu.Unlock()
+		return snap, true
+	}
+	if time.Since(m.lastRefreshAt) < contextSnapshotSWRRefreshMinInterval {
+		// Throttled: serve the armed value without refreshing. The staleness
+		// window is bounded by (min interval + one compute); the desktop 2s
+		// fallback stays the outer net.
+		snap := m.snap
+		m.mu.Unlock()
+		return snap, true
+	}
+	// Launch the background refresh. The compute runs OUTSIDE m.mu; the
+	// landing records armed.key = the key the snapshot was computed under, so
+	// the strict-equality hot path never serves a mismatched value.
+	snap := m.snap
+	m.computing = true
+	m.inflightKey = key
+	done := make(chan struct{})
+	m.done = done
+	m.mu.Unlock()
+	go func() {
+		started := time.Now()
+		fresh := compute()
+		took := time.Since(started)
+		// The snapshot describes the transcript as of `key` (captured before
+		// the compute), regardless of how far the key moved during it.
+		m.mu.Lock()
+		if m.done == done {
+			m.lastComputeTook = took
+			m.lastRefreshAt = time.Now()
+			m.armed = true
+			m.key = key
+			m.snap = fresh
+			m.computing = false
+			close(done)
+		}
+		m.mu.Unlock()
+		slog.Debug("control: context snapshot memo swr refresh",
+			"took_ms", took.Round(time.Millisecond).Milliseconds(),
+			"transcript_version", key.transcriptVersion,
+			"projection_version", key.projectionVersion,
+			"compaction_gen", key.compactionGen,
+			"session", key.sessionPath)
+	}()
+	return snap, true
 }
 
 // lookupLocked is lookup without locking; the caller holds m.mu.

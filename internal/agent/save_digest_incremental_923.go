@@ -36,6 +36,7 @@ import (
 // never-seeded session), the state is dropped and the next save pays the full
 // pass — correctness never depends on the incremental path firing.
 func (s *Session) feedDigestAppendLocked(appended []provider.Message, preCount int, preVersion uint64, preRewrite int) {
+	s.feedShapeAppendLocked(appended, preCount, preVersion, preRewrite) // tl2672: same funnel, incremental wire-shape table
 	if s.digestHash == nil {
 		return
 	}

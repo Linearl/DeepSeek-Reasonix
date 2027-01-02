@@ -70,8 +70,19 @@ func (a *Agent) ContextUsedTokens() int {
 		return cached.tokens
 	}
 	visible := a.modelVisibleMessages()
-	tokens := a.estimatedVisibleRequestTokens(visible)
-	if obs, ok := a.observedContextTokens(visible); ok {
+	// tl2672: estimate off the per-message wire-shape table; any doubt fails
+	// open to the full estimate (parity: TestTL2672ShapeMemoParity).
+	tokens := 0
+	view, incremental := a.estimatedVisibleRequestTokensMemo(visible)
+	var curChars int64
+	if incremental {
+		tokens = view.tokens
+		curChars = view.compactChars
+	} else {
+		tokens = a.estimatedVisibleRequestTokens(visible)
+		curChars = int64(charsOfMessages(visible))
+	}
+	if obs, ok := a.observedContextTokensWithChars(visible, curChars); ok {
 		tokens = obs
 	}
 	a.sess.output.contextUsage.Store(&contextUsage{
@@ -118,6 +129,15 @@ func (a *Agent) observedContextTokens(visible []provider.Message) (int, bool) {
 	if a == nil {
 		return 0, false
 	}
+	return a.observedContextTokensWithChars(visible, int64(charsOfMessages(visible)))
+}
+
+// observedContextTokensWithChars 是 observedContextTokens 的读数线变体
+//（tl2672）：curChars 由调用方增量组合，读路径免全量字节扫描；两变体同口径。
+func (a *Agent) observedContextTokensWithChars(visible []provider.Message, curChars int64) (int, bool) {
+	if a == nil {
+		return 0, false
+	}
 	base := a.sess.output.contextBaseline.Load()
 	if base == nil {
 		if persisted, ok := a.loadPersistedContextBaseline(time.Now()); ok {
@@ -132,7 +152,6 @@ func (a *Agent) observedContextTokens(visible []provider.Message) (int, bool) {
 	if cur := a.requestProviderName(); cur != base.providerName {
 		return 0, false
 	}
-	curChars := int64(charsOfMessages(visible))
 	if curChars < base.coveredChars {
 		return 0, false
 	}
