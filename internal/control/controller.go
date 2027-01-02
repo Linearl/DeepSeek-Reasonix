@@ -3601,12 +3601,10 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	explicitAskGranted := c.explicitAskGranted.Load()
 	autopilot := c.autopilot.Load()
 	// tl2644 (HEAD · window.askTimers): the timer tiers derive from the live
-	// window, not the raw flag — a revoked window must keep neither the
-	// 477/109 waits nor the 806 auto-decide armed, and a granted reversible
-	// ask waits attended.
-	reversibleTimedAsk, autopilotHighRiskAsk, _ := window.askTimers(reversibleAsk, explicitAskGranted)
-
-	life := askLifecycle{c: c, questions: questions, decider: AskDeciderCancelled}
+	// window and land in the askMachine (issue #150) — a revoked window keeps
+	// neither the 477/109 waits nor the 806 auto-decide armed.
+	life := newAskLifecycle(c, questions)
+	life.machine.noteTimers(window, reversibleAsk, explicitAskGranted)
 	defer life.finish()
 	if explicitAskGranted && autopilot && reversibleAsk {
 		// 判据锚 (task 806b): the one grep-able line answering "why did this
@@ -3634,6 +3632,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 		// hatch (bounded by route.Deadline; cancel paths Cancel / steer /
 		// Esc), stamps the wait window into the ledger (task 732) and
 		// surfaces the initiated approval-mail (tl2081) before waiting.
+		life.apply(askEvRerouteForward, "", "")
 		if answers, err := life.forward(ctx, delegate, route); err == nil {
 			// tl2498: a delegate-adopted answer still lands in this session's
 			// transcript — question and answer rows, ask-id paired, like any
@@ -3650,6 +3649,9 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	// 重路由回落（issue #150）: the hop missed — the ask returns to the local
+	// panel lane (forwarded → proposed) before registration.
+	life.apply(askEvRerouteFallback, "", "")
 	// Task 1062 (拍板变更 20261022：立即拒绝，零等待): a heartbeat-driven turn
 	// runs unattended with no autopilot gear — without the backstop its asks
 	// land in the attended unbounded wait and the scheduled run hangs on a
@@ -3661,7 +3663,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	// and a heartbeat ask with a task-225 parent was already offered the
 	// delegation hop above. Both risk tiers take it: refusing (not deciding)
 	// is the safe direction for a run nobody watches.
-	if heartbeat && !autopilotHighRiskAsk {
+	if heartbeat && life.machine.tier() != askTierHighRisk {
 		// 判据锚: one grep-able log line plus one notice, same shape as the
 		// task-477 anchor — "did the heartbeat backstop fire and what did it
 		// decide" is answerable from the log and the transcript alone.
@@ -3676,7 +3678,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 		})
 		answers := heartbeatAskRefusalAnswers(questions)
 		life.surface()
-		life.decider = AskDeciderHeartbeatRefusal
+		life.apply(askEvPolicyTimeout, AskDeciderHeartbeatRefusal, "")
 		// Task 544 twin: the refusal is a host auto-answer, so a terminal stop
 		// later in the same turn can still be resumed.
 		c.markTurnAskAnswered(askDecisionSummary(questions, answers))
@@ -3691,11 +3693,11 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	ctx, cancelPanel := context.WithCancel(ctx)
 	defer cancelPanel()
 	panel := pendingAsk{questions: questions, cancel: cancelPanel, done: ctx.Done(), reattach: make(chan struct{}, 1)}
-	if reversibleTimedAsk {
+	if life.machine.tier() == askTierReversible {
 		panel.interact = make(chan struct{})
 		panel.activity = make(chan struct{}, 1)
 	}
-	if reversibleTimedAsk || autopilotHighRiskAsk {
+	if life.machine.tier() != askTierNone {
 		panel.takeover = make(chan bool, 1)
 		panel.timer = new(askTimerWatch)
 	}
@@ -3713,7 +3715,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	}
 
 	if !c.lockPromptFor(ctx, "question") {
-		answers, err, _ := life.claimPanel(ctx, AskDeciderCancelled)
+		answers, err, _ := life.endWait(ctx, AskDeciderCancelled)
 		return answers, err
 	}
 	defer c.approval.promptMu.Unlock()
@@ -3724,6 +3726,8 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	if !c.approvalPromptCurrent(ctx, identity, turnID, runtimeEpoch) {
 		c.approval.promptEmitMu.Unlock()
 		c.cancelOwnedPrompt(id)
+		life.apply(askEvRerouteInvalidate, AskDeciderCancelled, "")
+		life.cancelTrace(errStaleApprovalSource)
 		return nil, errStaleApprovalSource
 	}
 	if identity.TurnID != "" {
@@ -3732,16 +3736,20 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	life.turnID = turnID
 	if answers, err, done := life.claimPanel(ctx, ""); done {
 		c.approval.promptEmitMu.Unlock()
+		if life.machine.state() == AskStateCancelled {
+			life.cancelTrace(err)
+		}
 		return answers, err
 	}
 	emitStart := time.Now()
-	reversibleTimedAsk, autopilotHighRiskAsk, autoDecideWaitMs := window.askTimers(reversibleAsk, explicitAskGranted)
+	autoDecideWaitMs := life.machine.noteTimers(window, reversibleAsk, explicitAskGranted)
 	emitErr := event.EmitChecked(c.sink, event.Event{Kind: event.AskRequest, TurnID: turnID, ItemID: id, Ask: event.Ask{ID: id, Questions: questions, TurnID: turnID, AutoDecideWaitMs: autoDecideWaitMs}})
 	slog.Info("[ask-panel] ask chain checkpoint", "stage", "ask_emit", "turnID", turnID, "itemID", id,
 		"durationMs", time.Since(emitStart).Milliseconds())
 	if emitErr != nil {
 		c.approval.promptEmitMu.Unlock()
-		if answers, _, _ := life.claimPanel(ctx, AskDeciderCancelled); life.decider == AskDeciderHuman {
+		answers, _, _ := life.endWait(ctx, AskDeciderCancelled)
+		if life.machine.decider() == AskDeciderHuman {
 			return answers, nil
 		}
 		// Task 428 instrumentation: the backend half of the ask-panel trail.
@@ -3753,6 +3761,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 		return nil, fmt.Errorf("persist ask request: %w", emitErr)
 	}
 	c.approval.markAskEmitted(id)
+	life.apply(askEvEmit, "", "")
 	c.approval.promptEmitMu.Unlock()
 	log.Printf("[ask-panel] ask request emitted turn=%s item=%s questions=%d", turnID, id, len(questions))
 	// 任务 408: the decision point is now durable — enqueue the pending card,
@@ -3800,7 +3809,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	// never reach this point with a timer: the immediate refusal above answers
 	// them before registration, so no heartbeat ask can park this loop.
 	var askTimer *time.Timer
-	if autopilotHighRiskAsk {
+	if life.machine.tier() == askTierHighRisk {
 		revoked = window.revoked
 		askTimer = timerView.arm(nil, askWait, time.Time{})
 		defer askTimer.Stop()
@@ -3828,14 +3837,13 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	// the absolute hover budget, so a user who needs more time to think is not
 	// forced to keep moving the mouse; releasing re-arms a fresh window and a
 	// fresh budget.
-	if reversibleTimedAsk {
+	if life.machine.tier() == askTierReversible {
 		hoverBudget := askAutoDecideHoverFactor * askWait
 		hoverDeadline := time.Now().Add(hoverBudget)
 		timer := timerView.arm(nil, askWait, hoverDeadline)
 		defer timer.Stop()
 		budgetTimer := time.NewTimer(hoverBudget)
 		defer budgetTimer.Stop()
-		hoverResets := 0
 		// decideForUser is the single task-806 expiry path: cancel the prompt,
 		// close the card, and answer "decide for yourself" with the unchanged
 		// decision trail. The reason distinguishes a plain expiry from a hover
@@ -3868,7 +3876,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 			// answerable from the log and the transcript alone.
 			var text string
 			if reason == "hover_budget" {
-				log.Printf("[autopilot-ask] reversible question hover-resets exhausted the %s budget (%d reset(s)); decided for the user (task 844) turn=%s item=%s", hoverBudget, hoverResets, turnID, id)
+				log.Printf("[autopilot-ask] reversible question hover-resets exhausted the %s budget (%d reset(s)); decided for the user (task 844) turn=%s item=%s", hoverBudget, life.machine.timer.hoverResets, turnID, id)
 				text = "本问题已自动回答（autopilot · ask，" + hoverBudget.String() + " 内仅鼠标移动）：" + clipUTF8(summary, 160) + " — decision " + decisionID
 			} else {
 				log.Printf("[autopilot-ask] reversible question untouched for %s; decided for the user (task 806) turn=%s item=%s", askWait, turnID, id)
@@ -3891,32 +3899,26 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 			if !time.Now().Before(hoverDeadline) {
 				return false
 			}
-			hoverResets++
+			life.machine.noteHover()
 			stopAndDrainAskTimer(timer)
 			timerView.arm(timer, askWait, hoverDeadline)
 			return true
 		}
-		// takeover holds the task-849 panel-button state: true = the user
-		// declared themselves present ("take over"), so the auto-decide timer
-		// and the absolute hover budget are parked outright and the ask waits
-		// indefinitely — "thinking but not moving the mouse" must not end in a
-		// decide-for-you. false = released: the wait restarts from a fresh
-		// window and a fresh hover budget, the same arming posture as the
-		// registration above. A stronger declaration than hover (844): hover
-		// says "the user is reading", takeover says "the user is deciding".
-		takeover := false
+		// The takeover flag lives in the askMachine posture (issue #150):
+		// true = the user declared themselves present ("take over"), so the
+		// auto-decide timer and the absolute hover budget are parked outright;
+		// false = released: a fresh window and a fresh hover budget re-arm.
 		parkTimers := func() {
 			stopAndDrainAskTimer(timer)
 			stopAndDrainAskTimer(budgetTimer)
 		}
-		attended := false
-		for !attended {
+		for !life.machine.timer.attended {
 			expiry := ""
 			select {
 			case <-window.revoked:
 				parkTimers()
 				timerView.pause()
-				attended = true
+				life.machine.noteWindowRevoked()
 			case ans := <-reply:
 				return life.answered(ans)
 			case <-interactCh:
@@ -3924,9 +3926,9 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				log.Printf("[ask-panel] ask interaction received; auto-decide timer stopped, waiting for the user (task 806) turn=%s item=%s", turnID, id)
 				// fall through: no timer on the wait below — an attended wait
 				// for an attended user.
-				attended = true
+				life.machine.noteInteraction()
 			case <-activityCh:
-				if takeover {
+				if life.machine.timer.held {
 					// Held: the clock is parked, so a hover — "the user is
 					// reading" — carries nothing new. Swallow and keep waiting.
 					continue
@@ -3938,11 +3940,11 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				// defer the run forever, so the expiry semantics take over.
 				expiry = "hover_budget"
 			case taking := <-takeoverCh:
-				if taking == takeover {
+				if taking == life.machine.timer.held {
 					continue
 				}
-				takeover = taking
-				if takeover {
+				life.machine.noteTakeover(taking)
+				if taking {
 					timerView.pause()
 					parkTimers()
 					log.Printf("[ask-panel] ask takeover held; auto-decide timer and hover budget parked, waiting for the user (task 849) turn=%s item=%s", turnID, id)
@@ -3962,7 +3964,8 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				// re-presented panel must not restart them — the user believes
 				// the clock is suspended, and the same contract as the
 				// high-risk tier below applies.
-				if takeover {
+				life.apply(askEvRerouteFollow, "", "")
+				if life.machine.timer.held {
 					log.Printf("[ask-panel] ask re-presented while takeover held; the parked window and budget stay suspended (tl1408) turn=%s item=%s", turnID, id)
 					continue
 				}
@@ -4017,7 +4020,6 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	if askTimer == nil {
 		takeoverCh, reattachCh = nil, nil
 	}
-	takeoverHeld := false
 	for {
 		select {
 		case <-revoked:
@@ -4025,14 +4027,15 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 			timerView.pause()
 			askTimeout, revoked = nil, nil
 			takeoverCh, reattachCh = nil, nil
+			life.machine.noteWindowRevoked()
 		case ans := <-reply:
 			return life.answered(ans)
 		case taking := <-takeoverCh:
-			if taking == takeoverHeld {
+			if taking == life.machine.timer.held {
 				continue
 			}
-			takeoverHeld = taking
-			if takeoverHeld {
+			life.machine.noteTakeover(taking)
+			if taking {
 				timerView.pause()
 				// Park: stop and drain so a concurrently-fired expiry cannot
 				// resurface as a stale askTimeout after the hold lands.
@@ -4099,7 +4102,8 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 			// tl1408: a held takeover keeps the window parked — a re-presented
 			// panel must not secretly restart what the user believes is
 			// suspended; only their release re-arms it.
-			if takeoverHeld {
+			life.apply(askEvRerouteFollow, "", "")
+			if life.machine.timer.held {
 				log.Printf("[ask-panel] high-risk ask re-presented while takeover held; the parked window stays suspended (tl1408) turn=%s item=%s", turnID, id)
 				continue
 			}

@@ -32,17 +32,17 @@ const (
 type steerRejectionReason int
 
 const (
-	steerAdmitOK steerRejectionReason = iota
-	steerRejectSessionChanged // 会话路径 ≠ 预期（跨端目标围栏③；仅 strict 携带预期）
-	steerRejectClosed         // controller 已关闭
-	steerRejectRotating       // 会话轮换中
-	steerRejectFinishing      // 收尾闸未关（TurnDone fan-out 窗口；strict 专属闸）
-	steerRejectCanceling      // 取消进行中（strict 专属闸）
-	steerRejectInterrupting   // 停止升级进行中（strict 专属闸）
-	steerRejectNotRunning     // lenient：running 与 SteerRunActive 均否；strict：!running
-	steerRejectNoExecutor     // 执行器缺失
-	steerRejectNoLedger       // 回合账本缺失（仅围栏面需要账本）
-	steerRejectTurnEnded      // 账本活跃回合 ≠ turnID（换轮/回合已结束）
+	steerAdmitOK              steerRejectionReason = iota
+	steerRejectSessionChanged                      // 会话路径 ≠ 预期（跨端目标围栏③；仅 strict 携带预期）
+	steerRejectClosed                              // controller 已关闭
+	steerRejectRotating                            // 会话轮换中
+	steerRejectFinishing                           // 收尾闸未关（TurnDone fan-out 窗口；strict 专属闸）
+	steerRejectCanceling                           // 取消进行中（strict 专属闸）
+	steerRejectInterrupting                        // 停止升级进行中（strict 专属闸）
+	steerRejectNotRunning                          // lenient：running 与 SteerRunActive 均否；strict：!running
+	steerRejectNoExecutor                          // 执行器缺失
+	steerRejectNoLedger                            // 回合账本缺失（仅围栏面需要账本）
+	steerRejectTurnEnded                           // 账本活跃回合 ≠ turnID（换轮/回合已结束）
 )
 
 func (r steerRejectionReason) String() string {

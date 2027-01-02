@@ -7,7 +7,7 @@
   "desktop-shell-symbol": 0,
   "essay": 22394,
   "file-size": 177407,
-  "function-size": 19288,
+  "function-size": 19290,
   "layering": 3,
   "marker": 0,
   "narrative": 188,
@@ -5097,8 +5097,8 @@
   "internal/control/controller.go": {
    "complexity": 49,
    "essay": 434,
-   "file-size": 7919,
-   "function-size": 745,
+   "file-size": 7923,
+   "function-size": 749,
    "narrative": 4,
    "struct-state": 51
   },

@@ -340,3 +340,171 @@ func TestTL995AnswerCommitWinsConcurrentCancellation(t *testing.T) {
 	}
 	assertOneInitiatedOneDecided(t, rec, AskDeciderHuman)
 }
+
+// assertCancelTriple pins the unified cancel observability (issue #150 要点2):
+// GC face (decision ledger row), RX face (PromptClosed + pending set empty)
+// and transcript face (decision receipt + answerable notice) agree.
+func assertCancelTriple(t *testing.T, c *Controller, sink *askTimeoutSink, id string) {
+	t.Helper()
+	d, ok := c.FinalPromptDecision(id)
+	if !ok || d.Outcome != askUnansweredOutcome {
+		t.Fatalf("GC ledger face = %+v ok=%v, want an unanswered row", d, ok)
+	}
+	notices := 0
+	for _, n := range sink.notices() {
+		if n.Code == askUnansweredNoticeCode {
+			notices++
+		}
+	}
+	if notices != 1 {
+		t.Fatalf("transcript notice face = %d unanswered notices, want 1", notices)
+	}
+	receipt := false
+	for _, r := range sessionAskReceipts(t, c) {
+		if r.Kind == "ask" && r.Outcome == askUnansweredOutcome && r.ID == id {
+			receipt = true
+		}
+	}
+	if !receipt {
+		t.Fatalf("transcript receipt face: no unanswered receipt for %s", id)
+	}
+	closed := 0
+	for _, e := range sink.all() {
+		if e.Kind == event.PromptClosed {
+			closed++
+		}
+	}
+	if closed != 1 {
+		t.Fatalf("RX close face = %d PromptClosed events, want 1", closed)
+	}
+	if c.PendingPrompt() || len(c.PendingPromptIdentities()) != 0 {
+		t.Fatalf("RX pending face: still pending %v", c.PendingPromptIdentities())
+	}
+}
+
+// 任何态可取消且取消可观测（issue #150 要点2）：waiting 与 proposed（排队中）
+// 两态的取消落同一三面体；forwarded（级联在途、无面板身份）以审批信为可观测
+// 面，三面体自然为空。
+func TestTL995CancelObservableFromEveryLiveState(t *testing.T) {
+	t.Run("waiting", func(t *testing.T) {
+		rec := &askMailRecorder{}
+		c, sink := askMailController(t, rec, nil)
+		defer c.Close()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			_, err := c.Ask(ctx, askProbeQuestions())
+			done <- err
+		}()
+		id := waitPanel(t, sink)
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Fatalf("ask err = %v", err)
+		}
+		assertCancelTriple(t, c, sink, id)
+		assertOneInitiatedOneDecided(t, rec, AskDeciderCancelled)
+	})
+	t.Run("proposed", func(t *testing.T) {
+		rec := &askMailRecorder{}
+		c, sink := askMailController(t, rec, nil)
+		defer c.Close()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		c.approval.promptMu.Lock()
+		done := make(chan error, 1)
+		go func() {
+			_, err := c.Ask(ctx, askProbeQuestions())
+			done <- err
+		}()
+		deadline := time.Now().Add(controlTestReceiveWindow)
+		for len(c.PendingPromptIdentities()) == 0 && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+		}
+		ids := c.PendingPromptIdentities()
+		if len(ids) != 1 {
+			c.approval.promptMu.Unlock()
+			t.Fatal("missing queued ask")
+		}
+		id := ids[0].PromptID
+		cancel()
+		err := <-done
+		c.approval.promptMu.Unlock()
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("queued ask err = %v", err)
+		}
+		if sink.lastAskID() != "" {
+			t.Fatal("cancelled queued ask emitted a panel")
+		}
+		assertCancelTriple(t, c, sink, id)
+	})
+	t.Run("forwarded", func(t *testing.T) {
+		enableCascadeApproval(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		rec := &askMailRecorder{}
+		c, sink := askMailController(t, rec, nil)
+		defer c.Close()
+		c.onCascadeDelegate = func(string) (agent.Asker, string, bool) {
+			return delegateFunc(func(context.Context, []event.AskQuestion) ([]event.AskAnswer, error) {
+				cancel()
+				return nil, context.Canceled
+			}), "src-contact", true
+		}
+		c.onCascadeSourceCapability = func(string) *CascadeSource { return cascadeStubSource() }
+		if _, err := c.Ask(withHeartbeatTurn(ctx), highRiskQuestion()); !errors.Is(err, context.Canceled) {
+			t.Fatalf("forwarded cancel err = %v", err)
+		}
+		if sink.lastAskID() != "" || c.PendingPrompt() {
+			t.Fatal("forwarded cancel opened a panel")
+		}
+		assertOneInitiatedOneDecided(t, rec, AskDeciderCancelled)
+	})
+}
+
+// 重路由·跟随（issue #150 要点3）：surface 迁移（会话重开/标签切换的
+// reattach 信号）后 ask 跟随存活，后续作答照常采纳——跟随不失效。
+func TestTL995RerouteFollowKeepsAskAnswerable(t *testing.T) {
+	rec := &askMailRecorder{}
+	c, sink := askMailController(t, rec, nil)
+	defer c.Close()
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.Ask(t.Context(), askProbeQuestions())
+		done <- err
+	}()
+	id := waitPanel(t, sink)
+	c.NotifyAskReattached(id)
+	if err := c.AnswerQuestionChecked(id, []event.AskAnswer{{QuestionID: "q1", Selected: []string{"A"}}}); err != nil {
+		t.Fatalf("answer after follow: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("ask err = %v", err)
+	}
+	if d, ok := c.FinalPromptDecision(id); !ok || d.Outcome != "answered" {
+		t.Fatalf("decision after follow = %+v", d)
+	}
+	assertOneInitiatedOneDecided(t, rec, AskDeciderHuman)
+}
+
+// 重路由·失效（issue #150 要点3）：绑定失效的拆面路径（AbandonPendingPrompts
+// 等）与普通取消落同一三面体——统一取消语义，死因可区分于状态机事件层。
+func TestTL995InvalidateLeavesCancelTriple(t *testing.T) {
+	rec := &askMailRecorder{}
+	c, sink := askMailController(t, rec, nil)
+	defer c.Close()
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.Ask(t.Context(), askProbeQuestions())
+		done <- err
+	}()
+	id := waitPanel(t, sink)
+	if n := c.AbandonPendingPrompts("tl995-invalidate"); n != 1 {
+		t.Fatalf("abandoned = %d, want 1", n)
+	}
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("ask err = %v", err)
+	}
+	assertCancelTriple(t, c, sink, id)
+	assertOneInitiatedOneDecided(t, rec, AskDeciderCancelled)
+}
