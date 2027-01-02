@@ -181,6 +181,7 @@ func pendingUsageGap(dir string) int64 {
 }
 
 func usageGap(dir string) (int64, error) {
+	dir = filepath.Clean(dir)
 	at := pendingUsageGap(dir)
 	for _, path := range []string{filepath.Join(dir, "gap"), dir + ".gap"} {
 		info, err := os.Stat(path)
@@ -206,6 +207,7 @@ func (w *usageWriter) persistGap(at int64) error {
 }
 
 func recordUsageGap(dir string, ev usageWrite) {
+	dir = filepath.Clean(dir)
 	usageWriters.Lock()
 	at := max(usageWriters.gaps[dir], ev.at)
 	usageWriters.gaps[dir] = at

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"reasonix/internal/iostate"
+	"reasonix/internal/sandbox"
 )
 
 // 任务 460：boot 配置路径上残余的无界文件系统探测加界。additional directory
@@ -75,8 +76,14 @@ func TestNormalizeAdditionalDirsLocalBehaviorRegression(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 1 || !strings.EqualFold(out[0], filepath.Clean(extra)) {
-		t.Fatalf("existing dir grant = %v, want [%q]", out, filepath.Clean(extra))
+	// 授予值=共享引擎解析后的物理路径（normalizeAdditionalDirs 内部口径），
+	// want 不得用输入拼写——8.3 短名机器上两者必然分叉（2027-01-01 巡检实证）。
+	resolvedExtra, err := sandbox.ResolveAbsPath(extra)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 1 || !strings.EqualFold(out[0], filepath.Clean(resolvedExtra)) {
+		t.Fatalf("existing dir grant = %v, want [%q]", out, filepath.Clean(resolvedExtra))
 	}
 
 	file := filepath.Join(root, "plain.txt")

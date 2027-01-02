@@ -65,5 +65,5 @@
 ## 遗留与候案
 
 - tl2450 Resume 面收紧后 /new /clear 基座 reload(false) 推论偏差已申报（语义更正确）
-- 候立案：tl1367 源码钉改新卷（tl2011 拆卷漏跟）/tl1066+tl2413-inbox-queue-guard 基线预存红/Go test 慢盘环境红清单（root acp/agent/boot 10m timeout）/分类器 env 前缀盲区（tl2470 申报）/live⊂disk 反方向 adopt 通道（tl2449 路线③候选）
+- 候立案：tl1367 源码钉改新卷（tl2011 拆卷漏跟）/tl1066+tl2413-inbox-queue-guard 基线预存红/Go test 慢盘环境红清单（root acp/agent/boot 10m timeout）/分类器 env 前缀盲区（tl2470 申报）/live⊂disk 反方向 adopt 通道（tl2449 路线③候选）（Go test 慢盘环境红部分已登记 known-failures.json，其余候立案归各自任务台账）
 - tl2448 段2 pane 开关行用户目击终确认待回收

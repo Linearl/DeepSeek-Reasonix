@@ -42,6 +42,7 @@ func TestGatewayInboxSettingsTL2631(t *testing.T) {
 		{"unknownState", map[string]any{"expectedEffortState": "custom"}, false},
 		{"invalidState", map[string]any{"expectedEffortState": nil}, false},
 		{"contradiction", map[string]any{"expectedEffortState": "inherit", "expectedEffort": "auto"}, false},
+		{"inheritEmpty", map[string]any{"expectedEffortState": "inherit", "expectedEffort": ""}, true},
 		{"auto", map[string]any{"expectedEffort": "auto"}, true},
 		{"high", map[string]any{"expectedEffort": "high"}, false},
 		{"emptyEffort", map[string]any{"expectedEffort": ""}, false},
@@ -62,7 +63,7 @@ func TestGatewayInboxSettingsTL2631(t *testing.T) {
 		{"legacy", map[string]any{}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.name == "inherited" || tc.name == "wasExplicit" {
+			if tc.name == "inherited" || tc.name == "wasExplicit" || tc.name == "inheritEmpty" {
 				a.mu.Lock()
 				a.tabs["selected"].Effort = nil
 				a.mu.Unlock()
@@ -102,6 +103,46 @@ func TestGatewayInboxSettingsTL2631(t *testing.T) {
 				t.Fatalf("settings refusal: status=%d reply=%+v added=%d", rec.Code, reply, added)
 			}
 		})
+	}
+}
+
+// TestParseInboxSettingsInheritEmptyEffortTL2631 pins the effort/state parse
+// matrix at the parse level, breaking on the 445f516 regression that made the
+// GC main send path (DeliveryTracker.ready orEmpty() wire:
+// expectedEffort:"" + expectedEffortState:"inherit") a 409
+// inbox_settings_changed on every inherit-effort session. Same-source
+// contract pins: GC TargetedDeliveryTest
+// inheritWireCarriesTheExplicitEmptyEffortPair... and the route table case
+// "inheritEmpty" above.
+func TestParseInboxSettingsInheritEmptyEffortTL2631(t *testing.T) {
+	raw := func(v any) json.RawMessage {
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	// GC 线上形态：inherit 会话显式送 effort 空串 + state=inherit，必须解析通过。
+	if s, ok := parseInboxSettings(raw("ask"), raw("provider/m"), raw(""), raw("inherit")); !ok || s.effort != "" || s.effortState != "inherit" {
+		t.Fatalf("explicit empty effort with state=inherit (GC orEmpty wire shape) must parse, got %+v ok=%v", s, ok)
+	}
+	// 无 state 键的空白仍拒绝：不得归一为缺失期望（legacy absence 契约）。
+	if _, ok := parseInboxSettings(nil, nil, raw(""), nil); ok {
+		t.Fatal("blank effort without the inherit state key must be rejected")
+	}
+	// 空串 + explicit、非空 + inherit 组合仍拒绝。
+	if _, ok := parseInboxSettings(nil, nil, raw(""), raw("explicit")); ok {
+		t.Fatal("empty effort with state=explicit must be rejected")
+	}
+	if _, ok := parseInboxSettings(nil, nil, raw("high"), raw("inherit")); ok {
+		t.Fatal("non-empty effort with state=inherit must be rejected")
+	}
+	// effort 键缺席（absence）与显式 explicit 组合不受影响。
+	if s, ok := parseInboxSettings(nil, nil, nil, raw("inherit")); !ok || s.effort != "" || s.effortState != "inherit" {
+		t.Fatalf("absent effort with state=inherit must parse, got %+v ok=%v", s, ok)
+	}
+	if _, ok := parseInboxSettings(nil, nil, raw("auto"), raw("explicit")); !ok {
+		t.Fatal("explicit effort pair must still parse")
 	}
 }
 

@@ -6444,16 +6444,31 @@ export function Composer({
     : !running && submitDisabled
       ? submitDisabledReason
       : undefined;
-  const submitLabel = guidanceCompose ? t("common.save")
-    : receipt ? t("runtime.checkReceipt")
-    : waiting ? t(turnUnconfirmed ? "composer.waitForConfirmation" : "composer.waitForStop")
-    : t(running ? "composer.queueGuidance" : "composer.send");
-  const submitTooltip = submitUnavailableHint || waiting || (receipt && receiptUnavailable
-    ? t("composer.receiptUnavailable") : t("composer.actionShortcut", { action: submitLabel, combo: sendComboLabel }));
   const previousInterrupted = !running && runtimeState.known &&
     (runtimeState.state?.turnStatus === "interrupted" || runtimeState.state?.turnStatus === "recovery_required");
   const submitStatus = receipt ? [draftWait, t(receiptUnavailable ? "composer.receiptUnavailable" : "composer.receiptOnly")].filter(Boolean).join(" ")
     : waiting || (previousInterrupted && !guidanceCompose && !submitGate ? t("composer.previousInterrupted") : undefined);
+  const submitLabel = guidanceCompose ? t("common.save")
+    : receipt ? t("runtime.checkReceipt")
+    : waiting ? t(turnUnconfirmed ? "composer.waitForConfirmation" : "composer.waitForStop")
+    : t(running ? "composer.queueGuidance" : "composer.send");
+  // tl2586-r1（1259 装机打回）：六态文案离开按钮本体，全部走 Tooltip 悬浮卡片。
+  // 卡片主行仍按 r0 语义选择——可执行时是「动作（快捷键）」，不可执行时是原因
+  // 文案（只读/禁用/等待/回执不可用，不悬空承诺快捷键）；status 说明（未确认/
+  // 回执/已中断）并入卡片第二行。submitTooltipText 是同一内容的纯文本版，
+  // 供 aria-description（读屏拿到的信息与卡片逐字一致）。
+  const submitActionLine = t("composer.actionShortcut", { action: submitLabel, combo: sendComboLabel });
+  const submitTooltipHead = submitUnavailableHint || waiting || (receipt && receiptUnavailable
+    ? t("composer.receiptUnavailable") : submitActionLine);
+  const submitTooltipTail = !submitUnavailableHint && !waiting && !(receipt && receiptUnavailable)
+    ? submitStatus : undefined;
+  const submitTooltipText = submitTooltipTail ? `${submitTooltipHead} ${submitTooltipTail}` : submitTooltipHead;
+  const submitTooltip: ReactNode = submitTooltipTail
+    ? (<span className="composer-submit-tip">
+        <span className="composer-submit-tip__action">{submitTooltipHead}</span>
+        <span className="composer-submit-tip__note">{submitTooltipTail}</span>
+      </span>)
+    : submitTooltipHead;
   const composerPlaceholder = readOnly
     ? (readOnlyNotice || t("composer.readOnlyChannel"))
     : waiting || receipt ? submitLabel
@@ -8035,6 +8050,15 @@ export function Composer({
                   </button>
                 </Tooltip>
               ) : null}
+              {/* tl2586-r1（1259 装机打回，承接 tl1847 停止钮同款纪律）：按钮
+                  回归纯图标、固定方形——r0 把六态文案当文本节点铺在按钮上，
+                  宽度随文案伸缩，真实布局下与状态行重叠（en+300px+xxlarge
+                  还有 tl2587 记录在案的裁切）。六态图标：空闲 ArrowUp /
+                  运行 CornerDownRight / 查回执 Search（r0 三枚不变）+
+                  等待 Clock / 引导保存 Check（既有 imports，不新增图标
+                  资源）。文案承载位：hover 卡片（submitTooltip，含快捷键
+                  与状态说明第二行）+ aria-label/aria-description（读屏
+                  不受视觉去字影响）。CSS 侧 max-width 物理上限是回归护栏。 */}
               <Tooltip key={receipt?.key} label={submitTooltip} className="composer-submit-trigger">
                 <button
                   type="button"
@@ -8042,11 +8066,14 @@ export function Composer({
                   onClick={(e) => { if (e.detail <= 1) void submit(); }}
                   disabled={submitBlocked}
                   aria-label={submitLabel}
-                  aria-description={submitTooltip}
+                  aria-description={submitTooltipText}
                   aria-busy={submitting}
                 >
-                  {!waiting && !guidanceCompose && (receipt ? <Search size={16} /> : running ? <CornerDownRight size={16} /> : <ArrowUp size={16} />)}
-                  {submitLabel}
+                  {guidanceCompose ? <Check size={16} />
+                    : receipt ? <Search size={16} />
+                    : waiting ? <Clock size={16} />
+                    : running ? <CornerDownRight size={16} />
+                    : <ArrowUp size={16} />}
                 </button>
               </Tooltip>
               {submitUnavailableHint && <span className="composer-toolbar-send__hint">{submitUnavailableHint}</span>}

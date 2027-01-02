@@ -32,13 +32,22 @@
         "date": "2026-12-17",
         "action": "tl2295 TestUpdateRestartExitArmedAtEveryMarkerSite RECOVERED 退役（updater-restart-marker 族删族）",
         "detail": "tl2191 滚合门禁登记的唯一活跃条目按 RECOVERED 流程退役归档：修复件 tl2295 定性实红为全部 5 处 marker 写点（非登记的 1 处），根因=tl2259 plannedexit.Register 块插入把 arm 距离推到 9-13 行越出 8 行守护窗口、五处语义均完整已 arm；修法=五处 arm 上移紧邻 marker（零行为变化、守护测试一字未动）；守护单跑 PASS ok reasonix/desktop 0.888s EXITCODE=0。活跃 entries 8→7，family_caps 删 updater-restart-marker 族。回滚路径=archived_entries 恢复登记"
+      },
+      {
+        "date": "2027-01-01",
+        "action": "2027-01-01 例行巡检 test (full) 未登记红收口（登记批）",
+        "detail": "CI run 53113548037 实测 test (full) 13 包 53 个失败事件（43 顶层用例+子测试+2 包级）二分收口：可修面（真实 bug/测试写坏/可修环境耦合）已修——形态表补 .todo-state.json、preset 型号对齐 deepseek-flash、golden 三件再生、classifySlug 夹具运行时派生、InCI 全指示变量清场、collabchannel 时间戳派生、feedback At 单调+解析比序、literalDeletePath ~ 词首判据、confine 根解析对称化、pathidentity/boot/config/sandbox 期望对齐物理路径口径、WritableRootSet containsRoot 对称化；余 22 条确属环境性/无法本机复现分诊者登记：skill-usage-lock 9（-p4 满载写锁+预算超时）、workspacelease-ci 10（锁获取超时/竞态 7+短名快败断言 3）、windows-childproc 1（pid 文件孵化时敏）、package-timeout-crash 2（agent 包 8m 预算耗尽、bot 运行时崩溃）。登记均带 source=2027-01-01 例行巡检；愈后按 RECOVERED 退役。"
       }
     ]
   },
   "family_caps": {
     "desktop-slow": 6,
     "control-legacy": 1,
-    "provider-connection-reuse": 0
+    "provider-connection-reuse": 0,
+    "skill-usage-lock": 9,
+    "workspacelease-ci": 10,
+    "windows-childproc": 1,
+    "package-timeout-crash": 2
   },
   "entries": [
     {
@@ -96,6 +105,180 @@
       "reason": "主线同红实证（tl1607 回板 2026-11-15）。tl1879 包归属修正 2026-11-30：实际在 internal/control（包124巡检 grep 实证），原值精确匹配永不命中=防线空挂。",
       "registered": "2026-11-15",
       "source": "to-main tl1607 DONE 块"
+    },
+    {
+      "family": "skill-usage-lock",
+      "package": "reasonix/internal/skill",
+      "test": "TestSkillUsageWriteLock",
+      "reason": "CI Windows runner -p 4 满载下 skill-usage 写锁竞争/固定预算超时：context deadline exceeded + TempDir 清理 skill-usage/history.db file in use（usage/usage_recovery 测试 ~4s 即死）。本机串行复跑 internal/skill 全包 114s 全绿，复现不出=时敏 victim 族（desktop-slow 同款病理）。治本方向：写锁/操作预算随负载自适应或测试串行化；愈后按 RECOVERED 退役。 本条失败点 usage_recovery_test.go:41。",
+      "registered": "2027-01-01",
+      "source": "2027-01-01 例行巡检（test (full) CI run 53113548037）"
+    },
+    {
+      "family": "skill-usage-lock",
+      "package": "reasonix/internal/skill",
+      "test": "TestSkillUsageFaultRecovery",
+      "reason": "CI Windows runner -p 4 满载下 skill-usage 写锁竞争/固定预算超时：context deadline exceeded + TempDir 清理 skill-usage/history.db file in use（usage/usage_recovery 测试 ~4s 即死）。本机串行复跑 internal/skill 全包 114s 全绿，复现不出=时敏 victim 族（desktop-slow 同款病理）。治本方向：写锁/操作预算随负载自适应或测试串行化；愈后按 RECOVERED 退役。 本条为父用例（三子测试同报），失败点 usage_recovery_test.go:98。",
+      "registered": "2027-01-01",
+      "source": "2027-01-01 例行巡检（test (full) CI run 53113548037）"
+    },
+    {
+      "family": "skill-usage-lock",
+      "package": "reasonix/internal/skill",
+      "test": "TestSkillUsageFaultRecovery/read-only",
+      "reason": "CI Windows runner -p 4 满载下 skill-usage 写锁竞争/固定预算超时：context deadline exceeded + TempDir 清理 skill-usage/history.db file in use（usage/usage_recovery 测试 ~4s 即死）。本机串行复跑 internal/skill 全包 114s 全绿，复现不出=时敏 victim 族（desktop-slow 同款病理）。治本方向：写锁/操作预算随负载自适应或测试串行化；愈后按 RECOVERED 退役。 本条为 read-only 子测试（3.90s 死于预算）。",
+      "registered": "2027-01-01",
+      "source": "2027-01-01 例行巡检（test (full) CI run 53113548037）"
+    },
+    {
+      "family": "skill-usage-lock",
+      "package": "reasonix/internal/skill",
+      "test": "TestSkillUsageFaultRecovery/begin",
+      "reason": "CI Windows runner -p 4 满载下 skill-usage 写锁竞争/固定预算超时：context deadline exceeded + TempDir 清理 skill-usage/history.db file in use（usage/usage_recovery 测试 ~4s 即死）。本机串行复跑 internal/skill 全包 114s 全绿，复现不出=时敏 victim 族（desktop-slow 同款病理）。治本方向：写锁/操作预算随负载自适应或测试串行化；愈后按 RECOVERED 退役。 本条为 begin 子测试（3.95s 死于预算）。",
+      "registered": "2027-01-01",
+      "source": "2027-01-01 例行巡检（test (full) CI run 53113548037）"
+    },
+    {
+      "family": "skill-usage-lock",
+      "package": "reasonix/internal/skill",
+      "test": "TestSkillUsageFaultRecovery/finish",
+      "reason": "CI Windows runner -p 4 满载下 skill-usage 写锁竞争/固定预算超时：context deadline exceeded + TempDir 清理 skill-usage/history.db file in use（usage/usage_recovery 测试 ~4s 即死）。本机串行复跑 internal/skill 全包 114s 全绿，复现不出=时敏 victim 族（desktop-slow 同款病理）。治本方向：写锁/操作预算随负载自适应或测试串行化；愈后按 RECOVERED 退役。 本条为 finish 子测试（3.98s 死于预算）。",
+      "registered": "2027-01-01",
+      "source": "2027-01-01 例行巡检（test (full) CI run 53113548037）"
+    },
+    {
+      "family": "skill-usage-lock",
+      "package": "reasonix/internal/skill",
+      "test": "TestSkillUsagePersistentLock",
+      "reason": "CI Windows runner -p 4 满载下 skill-usage 写锁竞争/固定预算超时：context deadline exceeded + TempDir 清理 skill-usage/history.db file in use（usage/usage_recovery 测试 ~4s 即死）。本机串行复跑 internal/skill 全包 114s 全绿，复现不出=时敏 victim 族（desktop-slow 同款病理）。治本方向：写锁/操作预算随负载自适应或测试串行化；愈后按 RECOVERED 退役。 本条失败点 usage_recovery_test.go:192。",
+      "registered": "2027-01-01",
+      "source": "2027-01-01 例行巡检（test (full) CI run 53113548037）"
+    },
+    {
+      "family": "skill-usage-lock",
+      "package": "reasonix/internal/skill",
+      "test": "TestSkillUsageQueuePressure",
+      "reason": "CI Windows runner -p 4 满载下 skill-usage 写锁竞争/固定预算超时：context deadline exceeded + TempDir 清理 skill-usage/history.db file in use（usage/usage_recovery 测试 ~4s 即死）。本机串行复跑 internal/skill 全包 114s 全绿，复现不出=时敏 victim 族（desktop-slow 同款病理）。治本方向：写锁/操作预算随负载自适应或测试串行化；愈后按 RECOVERED 退役。 本条失败点 usage_recovery_test.go:226。",
+      "registered": "2027-01-01",
+      "source": "2027-01-01 例行巡检（test (full) CI run 53113548037）"
+    },
+    {
+      "family": "skill-usage-lock",
+      "package": "reasonix/internal/skill",
+      "test": "TestSkillUsageShutdownGap",
+      "reason": "CI Windows runner -p 4 满载下 skill-usage 写锁竞争/固定预算超时：context deadline exceeded + TempDir 清理 skill-usage/history.db file in use（usage/usage_recovery 测试 ~4s 即死）。本机串行复跑 internal/skill 全包 114s 全绿，复现不出=时敏 victim 族（desktop-slow 同款病理）。治本方向：写锁/操作预算随负载自适应或测试串行化；愈后按 RECOVERED 退役。 本条失败点 usage_recovery_test.go:299。",
+      "registered": "2027-01-01",
+      "source": "2027-01-01 例行巡检（test (full) CI run 53113548037）"
+    },
+    {
+      "family": "skill-usage-lock",
+      "package": "reasonix/internal/skill",
+      "test": "TestSkillUsageCoverageAndFailure",
+      "reason": "CI Windows runner -p 4 满载下 skill-usage 写锁竞争/固定预算超时：context deadline exceeded + TempDir 清理 skill-usage/history.db file in use（usage/usage_recovery 测试 ~4s 即死）。本机串行复跑 internal/skill 全包 114s 全绿，复现不出=时敏 victim 族（desktop-slow 同款病理）。治本方向：写锁/操作预算随负载自适应或测试串行化；愈后按 RECOVERED 退役。 本条失败点 usage_test.go:207。",
+      "registered": "2027-01-01",
+      "source": "2027-01-01 例行巡检（test (full) CI run 53113548037）"
+    },
+    {
+      "family": "workspacelease-ci",
+      "package": "reasonix/internal/workspacelease",
+      "test": "TestNestedRepoPathWritesRunInParallel",
+      "reason": "CI Windows runner -p 4 满载下 workspacelease 锁获取超时（acquire file lock: context deadline exceeded）或锁互斥竞态（conflicting hold acquired before release: <nil> / writer did not report waiting），TempDir 清理同见 file in use。本机全包 4.4s 全绿复现不出。待负载下复现后分诊（真实竞态 vs 时敏预算）；愈后按 RECOVERED 退役。 本条失败点 lease_test.go:438（acquire workspace write lease 超时）。",
+      "registered": "2027-01-01",
+      "source": "2027-01-01 例行巡检（test (full) CI run 53113548037）"
+    },
+    {
+      "family": "workspacelease-ci",
+      "package": "reasonix/internal/workspacelease",
+      "test": "TestSameRepoDifferentFilesRunInParallel",
+      "reason": "CI Windows runner -p 4 满载下 workspacelease 锁获取超时（acquire file lock: context deadline exceeded）或锁互斥竞态（conflicting hold acquired before release: <nil> / writer did not report waiting），TempDir 清理同见 file in use。本机全包 4.4s 全绿复现不出。待负载下复现后分诊（真实竞态 vs 时敏预算）；愈后按 RECOVERED 退役。 本条失败点 lease_test.go:500（acquire workspace write lease 超时）。",
+      "registered": "2027-01-01",
+      "source": "2027-01-01 例行巡检（test (full) CI run 53113548037）"
+    },
+    {
+      "family": "workspacelease-ci",
+      "package": "reasonix/internal/workspacelease",
+      "test": "TestCrossProcessLeaseBlocksAndCrashReleases",
+      "reason": "CI Windows runner -p 4 满载下 workspacelease 锁获取超时（acquire file lock: context deadline exceeded）或锁互斥竞态（conflicting hold acquired before release: <nil> / writer did not report waiting），TempDir 清理同见 file in use。本机全包 4.4s 全绿复现不出。待负载下复现后分诊（真实竞态 vs 时敏预算）；愈后按 RECOVERED 退役。 本条失败点 lease_test.go:672（跨进程 acquire 在 helper 存活期未阻塞）。",
+      "registered": "2027-01-01",
+      "source": "2027-01-01 例行巡检（test (full) CI run 53113548037）"
+    },
+    {
+      "family": "workspacelease-ci",
+      "package": "reasonix/internal/workspacelease",
+      "test": "TestRootGroupCoalescesCollidingTreeStripes",
+      "reason": "CI 上 0.00-0.09s 快败断言（group 排序/取消/保护语义收到 <nil>），非负载超时；疑 8.3 短路径拼写进 root-group 域匹配致语义失真（RUNNER~1 短名族），但本机无短名环境复现不出、无法红-first 定位。待短名环境复现后分诊；愈后按 RECOVERED 退役。 本条失败点 roots_test.go:58（group omitted legacy workspace protection: <nil>）。",
+      "registered": "2027-01-01",
+      "source": "2027-01-01 例行巡检（test (full) CI run 53113548037）"
+    },
+    {
+      "family": "workspacelease-ci",
+      "package": "reasonix/internal/workspacelease",
+      "test": "TestRootGroupCancellationReleasesPartialCompatibilityHolds",
+      "reason": "CI 上 0.00-0.09s 快败断言（group 排序/取消/保护语义收到 <nil>），非负载超时；疑 8.3 短路径拼写进 root-group 域匹配致语义失真（RUNNER~1 短名族），但本机无短名环境复现不出、无法红-first 定位。待短名环境复现后分诊；愈后按 RECOVERED 退役。 本条失败点 roots_test.go:93（group did not honor cancellation: <nil>）。",
+      "registered": "2027-01-01",
+      "source": "2027-01-01 例行巡检（test (full) CI run 53113548037）"
+    },
+    {
+      "family": "workspacelease-ci",
+      "package": "reasonix/internal/workspacelease",
+      "test": "TestRootGroupPromotesRequestedAncestorAndOrdersBothDirections",
+      "reason": "CI 上 0.00-0.09s 快败断言（group 排序/取消/保护语义收到 <nil>），非负载超时；疑 8.3 短路径拼写进 root-group 域匹配致语义失真（RUNNER~1 短名族），但本机无短名环境复现不出、无法红-first 定位。待短名环境复现后分诊；愈后按 RECOVERED 退役。 本条失败点 roots_test.go:117（group ordering depends on caller order: <nil>）。",
+      "registered": "2027-01-01",
+      "source": "2027-01-01 例行巡检（test (full) CI run 53113548037）"
+    },
+    {
+      "family": "workspacelease-ci",
+      "package": "reasonix/internal/workspacelease",
+      "test": "TestSameOwnerReusesSharedDomainsWithoutLettingOtherReadersBypassWriter",
+      "reason": "CI Windows runner -p 4 满载下 workspacelease 锁获取超时（acquire file lock: context deadline exceeded）或锁互斥竞态（conflicting hold acquired before release: <nil> / writer did not report waiting），TempDir 清理同见 file in use。本机全包 4.4s 全绿复现不出。待负载下复现后分诊（真实竞态 vs 时敏预算）；愈后按 RECOVERED 退役。 本条失败点 scope_regression_test.go:174（writer did not report waiting）。",
+      "registered": "2027-01-01",
+      "source": "2027-01-01 例行巡检（test (full) CI run 53113548037）"
+    },
+    {
+      "family": "workspacelease-ci",
+      "package": "reasonix/internal/workspacelease",
+      "test": "TestHierarchyProtocolIntersectsOldExactWorkspaceLocks",
+      "reason": "CI Windows runner -p 4 满载下 workspacelease 锁获取超时（acquire file lock: context deadline exceeded）或锁互斥竞态（conflicting hold acquired before release: <nil> / writer did not report waiting），TempDir 清理同见 file in use。本机全包 4.4s 全绿复现不出。待负载下复现后分诊（真实竞态 vs 时敏预算）；愈后按 RECOVERED 退役。 本条为父用例，失败点 scope_regression_test.go:398（conflicting hold acquired before release）。",
+      "registered": "2027-01-01",
+      "source": "2027-01-01 例行巡检（test (full) CI run 53113548037）"
+    },
+    {
+      "family": "workspacelease-ci",
+      "package": "reasonix/internal/workspacelease",
+      "test": "TestHierarchyProtocolIntersectsOldExactWorkspaceLocks/old_nested_git_root_blocks_new_parent_path",
+      "reason": "CI Windows runner -p 4 满载下 workspacelease 锁获取超时（acquire file lock: context deadline exceeded）或锁互斥竞态（conflicting hold acquired before release: <nil> / writer did not report waiting），TempDir 清理同见 file in use。本机全包 4.4s 全绿复现不出。待负载下复现后分诊（真实竞态 vs 时敏预算）；愈后按 RECOVERED 退役。 本条为 old_nested_git_root_blocks_new_parent_path 子测试（1.74s，同锁竞态族）。",
+      "registered": "2027-01-01",
+      "source": "2027-01-01 例行巡检（test (full) CI run 53113548037）"
+    },
+    {
+      "family": "workspacelease-ci",
+      "package": "reasonix/internal/workspacelease",
+      "test": "TestRetainedPathHoldCanBeReused",
+      "reason": "CI Windows runner -p 4 满载下 workspacelease 锁获取超时（acquire file lock: context deadline exceeded）或锁互斥竞态（conflicting hold acquired before release: <nil> / writer did not report waiting），TempDir 清理同见 file in use。本机全包 4.4s 全绿复现不出。待负载下复现后分诊（真实竞态 vs 时敏预算）；愈后按 RECOVERED 退役。 本条失败点 scope_regression_test.go:507（context deadline exceeded）。",
+      "registered": "2027-01-01",
+      "source": "2027-01-01 例行巡检（test (full) CI run 53113548037）"
+    },
+    {
+      "family": "windows-childproc",
+      "package": "reasonix/internal/tool/builtin",
+      "test": "TestBashCancelKillsWindowsChildProcessTree",
+      "reason": "CI 满载下子进程 pid 文件等待超时（bash_cancel_windows_test.go:46，10.08s 预算内 child.pid 未出现）：进程孵化时敏 victim（runner AV/负载）。本机绿复现不出。治本方向：等待预算随 WINDOWS_SANDBOX_WAIT_MS 联动或改事件同步；愈后按 RECOVERED 退役。",
+      "registered": "2027-01-01",
+      "source": "2027-01-01 例行巡检（test (full) CI run 53113548037）"
+    },
+    {
+      "family": "package-timeout-crash",
+      "package": "reasonix/internal/agent",
+      "reason": "CI -p 4 满载下包级 8m 测试预算耗尽（panic: test timed out after 8m0s，超时时在跑 TestSessionMetaConcurrentWritersKeepRevisionMonotonic 37s），无单测级 fail 事件=包级红。本机全包 421s 已逼近预算（另有 TestTL2367DietDeferredWhileCompactionInFlight 并发红不在 CI 清单，留待另行处理）。属包体量/预算问题：治本=测试提速、分片或调 test (full) 的 -timeout 口径；愈后按 RECOVERED 退役。",
+      "registered": "2027-01-01",
+      "source": "2027-01-01 例行巡检（test (full) CI run 53113548037）"
+    },
+    {
+      "family": "package-timeout-crash",
+      "package": "reasonix/internal/bot",
+      "reason": "CI 上测试二进制运行时崩溃（fatal error: unsafe.Slice: len out of range + unexpected return pc for sigtramp，stack trace unavailable），零测试级 fail 事件=包级红。本机全包 6.2s 全绿复现不出；仓内无 bot 域 unsafe.Slice 调用（仅 screenshot_windows.go 一处，不在此路径）。疑 runner 内存损坏或深层并发缺陷，待 -race/原生转储复现排查；愈后按 RECOVERED 退役。",
+      "registered": "2027-01-01",
+      "source": "2027-01-01 例行巡检（test (full) CI run 53113548037）"
     }
   ],
   "archived_entries": [

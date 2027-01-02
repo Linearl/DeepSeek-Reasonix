@@ -350,6 +350,7 @@ func loadSessionMessagesFromJSONLContext(ctx context.Context, path string, hashe
 // the checkpoint base WITHOUT feeding the caller's hasher (the cursor carries
 // the tl2170 O(1) digest state to restore instead; re-feeding would double-count).
 func decodeSessionJSONLMessagesContext(ctx context.Context, path string) ([]provider.Message, error) {
+	path = filepath.Clean(path)
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err

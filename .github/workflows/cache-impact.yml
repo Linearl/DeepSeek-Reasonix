@@ -1,7 +1,30 @@
 name: Cache impact guard
 
+# Cache-sensitive change detector: collects the PR's changed-file list via the
+# API and runs scripts/check-cache-impact.sh against it plus the PR body. It
+# checks out only the base SHA — never PR code — so nothing untrusted executes.
+#
+# Event choice: gate/test-class workflows belong on pull_request — they need
+# no base-repo write token, and same-repo PRs (including dependabot) have run
+# pull_request 65 times in this repo, proving it fires without approval here.
+# (Background: GitHub's 2026-12-02 policy blocks public repositories —
+# upstream and forks alike — from triggering Actions via pull_request_target
+# by default (Pwn Request protection); this repo's pull_request_target runs
+# fell to 100% startup_failure from 2026-12-03 (last success 2026-12-02
+# 14:18 UTC), matching the policy window. Gates don't need that channel's
+# write token, so pull_request is the correct and unblocked trigger.)
+#
+# Security notes, updated to the pull_request context:
+# - checkout is pinned to the PR's base SHA (github.event.pull_request.base.sha),
+#   so the job never checks out or runs PR code — same posture as before;
+# - the changed-file list and PR body are read-only inputs to a local shell
+#   script; no PR code is executed;
+# - permissions stay minimal (contents: read, pull-requests: read) and no
+#   secrets are referenced;
+# - fork PRs need no write token for this gate (it only reads), so there is
+#   no functional degradation for external contributors here.
 on:
-  pull_request_target:
+  pull_request:
     branches: [main-v2, main-v2-stable]
     types: [opened, synchronize, reopened, edited, ready_for_review]
     # The guard only cares about the prompt/tool surfaces listed in

@@ -1,7 +1,30 @@
 name: Compress cache floor guard
 
+# Red-line tests for the compression chain: checks out the PR merge ref and
+# runs scripts/check-compress-cache-floor.sh against the PR's changed files.
+# This gate executes PR code at the same trust level as ci.yml's pull_request
+# surface (see the comment at the checkout step).
+#
+# Event choice: gate/test-class workflows belong on pull_request — they need
+# no base-repo write token, and same-repo PRs (including dependabot) have run
+# pull_request 65 times in this repo, proving it fires without approval here.
+# (Background: GitHub's 2026-12-02 policy blocks public repositories —
+# upstream and forks alike — from triggering Actions via pull_request_target
+# by default (Pwn Request protection); this repo's pull_request_target runs
+# fell to 100% startup_failure from 2026-12-03 (last success 2026-12-02
+# 14:18 UTC), matching the policy window. Gates don't need that channel's
+# write token, so pull_request is the correct and unblocked trigger.)
+#
+# Security notes, updated to the pull_request context:
+# - the merge-ref checkout runs PR code, but at the same trust level as ci.yml
+#   (which already runs pull_request code unattended); the red-line tests are
+#   read-only checks with no secrets exposed;
+# - permissions stay minimal (contents: read, pull-requests: read) and no
+#   secrets are referenced;
+# - fork PRs need no write token for this gate (it only reads), so there is
+#   no functional degradation for external contributors here.
 on:
-  pull_request_target:
+  pull_request:
     branches: [main-v2, main-v2-stable]
     types: [opened, synchronize, reopened, ready_for_review]
     # The gate only cares about the compression-chain surfaces matched in

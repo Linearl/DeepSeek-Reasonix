@@ -333,30 +333,41 @@ func TestResolveCanonicalPathLocalBehaviorRegression(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Existing directory resolves to itself.
-	if got, err := ResolveAbsPath(real); err != nil || got != filepath.Clean(real) {
-		t.Fatalf("existing dir = %q, %v", got, err)
+	// Existing dir resolves to the volume-canonical spelling (contract:
+	// physical path); wants derive via the eval seam, not Clean(input) —
+	// 8.3 短名/别名机器上两者分叉（2027-01-01 巡检）。
+	wantReal, evalErr := canonicalEvalSymlinks(real)
+	if evalErr != nil {
+		t.Fatal(evalErr)
+	}
+	if got, err := ResolveAbsPath(real); err != nil || got != wantReal {
+		t.Fatalf("existing dir = %q, %v, want %q", got, err, wantReal)
 	}
 	// Not-yet-existing tail re-appends the deepest existing ancestor.
 	child := filepath.Join(real, "newfile.txt")
-	if got, err := ResolveAbsPath(child); err != nil || got != filepath.Clean(child) {
+	if got, err := ResolveAbsPath(child); err != nil || got != filepath.Join(wantReal, "newfile.txt") {
 		t.Fatalf("nonexistent tail = %q, %v", got, err)
 	}
-	// Deep nonexistent chain falls back to the cleaned abs.
+	// Deep nonexistent chain resolves the deepest existing ancestor (base) and
+	// re-appends the missing tail.
 	deep := filepath.Join(base, "no", "such", "dir")
-	if got, err := ResolveAbsPath(deep); err != nil || got != filepath.Clean(deep) {
+	wantBase, evalErr := canonicalEvalSymlinks(base)
+	if evalErr != nil {
+		t.Fatal(evalErr)
+	}
+	if got, err := ResolveAbsPath(deep); err != nil || got != filepath.Join(wantBase, "no", "such", "dir") {
 		t.Fatalf("deep nonexistent = %q, %v", got, err)
 	}
 
 	// Symlinked directory resolves to the target: the anti-smuggling core.
 	link := filepath.Join(base, "link")
 	mustSymlinkDir(t, real, link)
-	if got, err := ResolveAbsPath(link); err != nil || got != filepath.Clean(real) {
-		t.Fatalf("symlink dir = %q, %v, want %q", got, err, filepath.Clean(real))
+	if got, err := ResolveAbsPath(link); err != nil || got != wantReal {
+		t.Fatalf("symlink dir = %q, %v, want %q", got, err, wantReal)
 	}
 	// ...including a not-yet-existing file under the symlink.
 	underLink := filepath.Join(link, "created-later.txt")
-	if got, err := ResolveAbsPath(underLink); err != nil || got != filepath.Clean(filepath.Join(real, "created-later.txt")) {
+	if got, err := ResolveAbsPath(underLink); err != nil || got != filepath.Join(wantReal, "created-later.txt") {
 		t.Fatalf("write under symlink = %q, %v", got, err)
 	}
 
@@ -398,8 +409,19 @@ func TestResolveAbsPathFreshBypassesCache(t *testing.T) {
 	link := filepath.Join(base, "link")
 	mustSymlinkDir(t, real, link)
 
-	if got, err := ResolveAbsPath(link); err != nil || got != filepath.Clean(real) {
-		t.Fatalf("warm cache = %q, %v, want %q", got, err, filepath.Clean(real))
+	// wants 取 eval 语义的物理路径拼写，非 Clean(输入拼写)——8.3 短名机器
+	// 上两者分叉（2027-01-01 巡检 CI RUNNER~1 实证）。
+	wantReal, evalErr := canonicalEvalSymlinks(real)
+	if evalErr != nil {
+		t.Fatal(evalErr)
+	}
+	wantOther, evalErr := canonicalEvalSymlinks(other)
+	if evalErr != nil {
+		t.Fatal(evalErr)
+	}
+
+	if got, err := ResolveAbsPath(link); err != nil || got != wantReal {
+		t.Fatalf("warm cache = %q, %v, want %q", got, err, wantReal)
 	}
 
 	// Retarget the link after the cache warmed up.
@@ -408,15 +430,15 @@ func TestResolveAbsPathFreshBypassesCache(t *testing.T) {
 	}
 	mustSymlinkDir(t, other, link)
 
-	if got, err := ResolveAbsPath(link); err != nil || got != filepath.Clean(real) {
-		t.Fatalf("TTL cache must still serve the warm identity: got %q, %v, want %q", got, err, filepath.Clean(real))
+	if got, err := ResolveAbsPath(link); err != nil || got != wantReal {
+		t.Fatalf("TTL cache must still serve the warm identity: got %q, %v, want %q", got, err, wantReal)
 	}
 	got, err := ResolveAbsPathFresh(link)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != filepath.Clean(other) {
-		t.Fatalf("fresh resolution must observe the new identity: got %q, want %q", got, filepath.Clean(other))
+	if got != wantOther {
+		t.Fatalf("fresh resolution must observe the new identity: got %q, want %q", got, wantOther)
 	}
 }
 

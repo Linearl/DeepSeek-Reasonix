@@ -1731,6 +1731,7 @@ export const zhTW: Record<DictKey, string> = {
   "projectTree.openWith": "開啟方式",
   "projectTree.groupMove": "分組移動",
   "projectTree.groupManage": "分組管理",
+  "projectTree.ungroupedGroup": "未分組",
   "projectTree.renameGroup": "重新命名分組",
   "projectTree.nestGroupUnder": "移到「{title}」子層",
   "projectTree.moveGroupToTopLevel": "移到頂層",

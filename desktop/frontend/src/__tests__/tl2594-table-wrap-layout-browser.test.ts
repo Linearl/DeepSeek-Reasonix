@@ -305,7 +305,7 @@ function eq(actual: unknown, expected: unknown, label: string): void {
 }
 /** 四张表各自的完整文本期望（素材去标签后的逐字拼接 = table.textContent）。 */
 const expectedTexts = (): string[] => {
-  const strip = (html: string): string => html.replace(/<[^>]+>/g, "");
+  const strip = (html: string): string => html.replace(/<[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
   return [NORMAL, SHORT_HEADER, LONG_URL_TABLE, MANY_COLS].map(strip);
 };
 

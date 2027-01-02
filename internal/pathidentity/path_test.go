@@ -21,7 +21,14 @@ import (
 func TestCanonicalLocalBehaviorRegression(t *testing.T) {
 	dir := t.TempDir()
 
-	if got, want := Canonical(dir), strings.ToLower(filepath.Clean(dir)); got != want {
+	// 存在路径键=物理路径（契约原语「解析到物理路径」）：want 取共享引擎解析
+	// 值而非输入拼写——8.3 短名/别名机器上输入拼写≠物理路径（2027-01-01
+	// 巡检 CI RUNNER~1 实证），与下方 missing-tail 段同口径。
+	resolvedDir, err := sandbox.ResolveAbsPath(filepath.Clean(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := Canonical(dir), strings.ToLower(filepath.Clean(resolvedDir)); got != want {
 		t.Fatalf("existing dir key = %q, want %q", got, want)
 	}
 
