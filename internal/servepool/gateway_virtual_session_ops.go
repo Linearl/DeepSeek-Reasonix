@@ -116,7 +116,10 @@ func (g *Gateway) sessionSettingsQuery(w http.ResponseWriter, r *http.Request, o
 // Only the desktop can verify a tab generation. Never let a bound write
 // reach a path-only handler, even when the desktop gate is unavailable.
 func (g *Gateway) gateSessionSettings(w http.ResponseWriter, r *http.Request, id, op string) bool {
-	if r.Method != http.MethodPost || op == "attachments" {
+	if r.Method != http.MethodPost || op == "attachments" || op == "delete-session" {
+		// delete-session (tl2677) never takes the settings-write gate: a
+		// bound request must keep forwarding to the owning serve unchanged,
+		// and the virtual scope answers in handleVirtualDeleteSession.
 		return false
 	}
 	q := r.URL.Query()
@@ -188,6 +191,13 @@ func readSessionGateBody(w http.ResponseWriter, r *http.Request, op string) ([]b
 // selector ladder, shared 400/409), consult the gate, fall back to the
 // owning serve, then the definite coded 501.
 func (g *Gateway) virtualSessionOp(w http.ResponseWriter, r *http.Request, id, op, tail string, src *VirtualSource) {
+	// tl2677: delete intercepts BEFORE the ladder — steps below can forward
+	// to the owning serve, whose /delete-session hard-removes; the virtual
+	// scope's delete contract is recycle-only (gateway_virtual_delete_session.go).
+	if op == "delete-session" {
+		g.handleVirtualDeleteSession(w, r, id, src)
+		return
+	}
 	body, ok := readSessionGateBody(w, r, op)
 	if !ok {
 		return
@@ -242,8 +252,8 @@ func virtualNoTargetTailTL2531(op string) string {
 }
 
 // virtualSessionOpRoute reports whether method+tail is one of the tl2531
-// session-op routes (attachments upload/read-back and the four writes). One
-// predicate keeps handleVirtual's case count flat.
+// session-op routes (attachments upload/read-back, the four writes) plus the
+// tl2677 delete-session. One predicate keeps handleVirtual's case count flat.
 func virtualSessionOpRoute(method, tail string) bool {
 	switch {
 	case method == http.MethodPost && tail == "attachments",
@@ -251,7 +261,8 @@ func virtualSessionOpRoute(method, tail string) bool {
 		method == http.MethodPost && tail == "model",
 		method == http.MethodPost && tail == "tool-approval-mode",
 		method == http.MethodPost && tail == "composer-profile",
-		method == http.MethodPost && tail == "submit":
+		method == http.MethodPost && tail == "submit",
+		method == http.MethodPost && tail == "delete-session":
 		return true
 	default:
 		return false

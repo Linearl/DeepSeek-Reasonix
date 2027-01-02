@@ -142,6 +142,10 @@ func (a *App) servePoolVirtualSessionGate(req servepool.VirtualSessionGateReques
 		return virtualGateReadAttachment(tab, globalScope, req.Query.Get("path"))
 	case "todos":
 		return a.virtualGateTodos(tab, globalScope)
+	case "delete-session":
+		// tl2677: GC 会话列表左滑删除 rides the desktop delete chain
+		// (App.deleteSession → the .trash bucket move).
+		return a.virtualGateDeleteSession(req.SessionPath)
 	default:
 		return a.virtualGateSessionWrite(owner, globalScope, req.Op, req.Body)
 	}
