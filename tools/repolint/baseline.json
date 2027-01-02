@@ -12,7 +12,7 @@
     "marker": 0,
     "narrative": 188,
     "struct-state": 227,
-    "test-file-size": 21003
+    "test-file-size": 17977
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -4259,10 +4259,6 @@
     "internal/boot/boot_safe_mode_test.go": {
       "essay": 6
     },
-    "internal/boot/boot_test.go": {
-      "essay": 1,
-      "test-file-size": 3026
-    },
     "internal/boot/decision_patterns_prompt_test.go": {
       "essay": 7
     },
@@ -7286,6 +7282,9 @@
       "file-size": 892
     },
     "internal/control/controller_snapshot_recovery_test.go": {
+      "essay": 1
+    },
+    "internal/boot/boot_migration_test.go": {
       "essay": 1
     }
   }
