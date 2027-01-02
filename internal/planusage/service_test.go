@@ -155,7 +155,7 @@ func TestPlanUsageProviderBoundary(t *testing.T) {
 
 func TestPlanUsageConcurrentCacheAndRotation(t *testing.T) {
 	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
-	sources := []Source{{"private-id-a", CnEndpoint, "fake-key-1"}, {"private-id-b", CnEndpoint, "fake-key-2"}, {"private-id-c", GlobalEndpoint, "fake-key-3"}}
+	sources := []Source{{Identity: "private-id-a", Endpoint: CnEndpoint, Key: "fake-key-1"}, {Identity: "private-id-b", Endpoint: CnEndpoint, Key: "fake-key-2"}, {Identity: "private-id-c", Endpoint: GlobalEndpoint, Key: "fake-key-3"}}
 	service := New("gateway-a", Options{MaxAge: 4 * time.Minute}, func() ([]Source, error) { return sources, nil })
 	service.now = func() time.Time { return now }
 	var calls [5]atomic.Int32
@@ -256,10 +256,10 @@ func TestPlanUsageConcurrentCacheAndRotation(t *testing.T) {
 func TestPlanUsageSharedCredential(t *testing.T) {
 	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	sources := []Source{
-		{"openai", CnEndpoint, "synthetic-a"},
-		{"anthropic", CnEndpoint, "synthetic-a"},
-		{"other", CnEndpoint, "synthetic-b"},
-		{"global", GlobalEndpoint, "synthetic-a"},
+		{Identity: "openai", Endpoint: CnEndpoint, Key: "synthetic-a"},
+		{Identity: "anthropic", Endpoint: CnEndpoint, Key: "synthetic-a"},
+		{Identity: "other", Endpoint: CnEndpoint, Key: "synthetic-b"},
+		{Identity: "global", Endpoint: GlobalEndpoint, Key: "synthetic-a"},
 	}
 	s := New("synthetic-pair", Options{}, func() ([]Source, error) { return sources, nil })
 	s.now = func() time.Time { return now }
@@ -323,7 +323,7 @@ func TestPlanUsageSharedCredential(t *testing.T) {
 func TestPlanUsageHTTPPartialAndRateLimit(t *testing.T) {
 	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	s := New("gateway", Options{RequestsPerMinute: 2}, func() ([]Source, error) {
-		return []Source{{"a", CnEndpoint, "fake-key-1"}, {"b", GlobalEndpoint, "fake-key-2"}, {"c", CnEndpoint, ""}}, nil
+		return []Source{{Identity: "a", Endpoint: CnEndpoint, Key: "fake-key-1"}, {Identity: "b", Endpoint: GlobalEndpoint, Key: "fake-key-2"}, {Identity: "c", Endpoint: CnEndpoint, Key: ""}}, nil
 	})
 	s.now = func() time.Time { return now }
 	var count atomic.Int32

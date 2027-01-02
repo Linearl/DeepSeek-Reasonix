@@ -18,20 +18,40 @@ const (
 	GlobalEndpoint = "https://api.z.ai/api/monitor/usage/quota/limit"
 )
 
-func query(ctx context.Context, src Source) result {
-	return fetch(ctx, src, http.DefaultTransport)
-}
-
 func fetch(ctx context.Context, src Source, transport http.RoundTripper) result {
 	if src.Endpoint != CnEndpoint && src.Endpoint != GlobalEndpoint {
 		return result{code: "unsupported"}
 	}
+	return queryEndpoint(ctx, src, transport, false, decodeZhipu)
+}
+
+// decodeZhipu adapts the GLM wire to the shared parser contract: the second
+// return is a failure code only — the window status is recomputed from the
+// windows themselves (windowsStatus, identical to normalize's grade).
+func decodeZhipu(body []byte) ([]Window, string) {
+	limits, code := Decode(body)
+	if code != "" {
+		return nil, code
+	}
+	windows, _ := normalize(limits)
+	return windows, ""
+}
+
+// queryEndpoint performs one GET against an endpoint the caller already
+// allow-listed, with the family's auth header shape, and hands the 2xx body to
+// the family's parser. Zhipu takes the raw key with NO Bearer prefix; the
+// other families take Bearer — the two header shapes are not interchangeable.
+func queryEndpoint(ctx context.Context, src Source, transport http.RoundTripper, bearer bool, parse func([]byte) ([]Window, string)) result {
 	client := http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src.Endpoint, nil)
 	if err != nil {
 		return result{code: "unsupported"}
 	}
-	req.Header.Set("Authorization", src.Key)
+	if bearer {
+		req.Header.Set("Authorization", "Bearer "+src.Key)
+	} else {
+		req.Header.Set("Authorization", src.Key)
+	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Accept-Language", "en-US,en")
 	resp, err := client.Do(req)
@@ -59,12 +79,11 @@ func fetch(ctx context.Context, src Source, transport http.RoundTripper) result 
 	if len(raw) > limit {
 		return result{code: "parse_error"}
 	}
-	limits, code := Decode(raw)
+	windows, code := parse(raw)
 	if code != "" {
 		return result{code: code}
 	}
-	windows, status := normalize(limits)
-	return result{windows: windows, status: status}
+	return result{windows: windows, status: windowsStatus(windows)}
 }
 
 func networkError(err error) result {

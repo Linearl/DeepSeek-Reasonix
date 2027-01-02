@@ -171,7 +171,6 @@ func measuresConflict(w Window, rawPercent json.RawMessage) bool {
 
 func normalize(limits []Limit) ([]Window, string) {
 	windows := make([]Window, 0, len(limits))
-	known, partial := false, false
 	for _, l := range limits {
 		switch strings.ToUpper(strings.TrimSpace(l.Type)) {
 		case "CREDIT_LIMIT", "TOKENS_LIMIT":
@@ -212,15 +211,26 @@ func normalize(limits []Limit) ([]Window, string) {
 		if w.Used == nil || w.Remaining == nil || w.Total == nil {
 			w.Unknown = append(w.Unknown, "amounts")
 		}
-		known = known || w.Kind != "unknown" && (w.UsedPercent != nil || w.Used != nil || w.Remaining != nil)
-		partial = partial || len(w.Unknown) > 0
 		windows = append(windows, w)
 	}
-	if !known {
-		return windows, "unknown"
+	return windows, windowsStatus(windows)
+}
+
+// windowsStatus grades a decoded window list — the one semantic every family
+// shares (tl2656): "unknown" carries no usable measure, "partial" carries
+// usable measures with gaps (fields listed in Unknown — GLM's missing
+// reset/amounts keeps this grade), "ok" is complete.
+func windowsStatus(windows []Window) string {
+	known, partial := false, false
+	for _, w := range windows {
+		known = known || w.Kind != "unknown" && (w.UsedPercent != nil || w.Used != nil || w.Remaining != nil)
+		partial = partial || len(w.Unknown) > 0
 	}
-	if partial {
-		return windows, "partial"
+	switch {
+	case !known:
+		return "unknown"
+	case partial:
+		return "partial"
 	}
-	return windows, "ok"
+	return "ok"
 }
