@@ -56,14 +56,18 @@ test("tl1698: 组件与样式已接底部锚（三语键齐备）", () => {
   const comp = read("../components/QuestionJumpBar.tsx");
   assert.match(comp, /onJumpBottom/, "组件缺 onJumpBottom 接线");
   assert.match(comp, /data-bottom="true"/, "缺底部锚标记");
-  assert.match(comp, /isBottomRailBand/, "缺底部带判定调用");
+  // tl2657：命中模型从「末刻度之下比例带」切换为「目录末端的显式锚行」——
+  // 行偏移越过全部提问行即命中锚；isBottomRailBand 纯函数钉独立保留。
+  assert.match(comp, /QUESTION_JUMP_ROW_PX/, "缺行模型命中判定");
   // 接线形态：scrollToBottom 是 hook 级函数（不在 kernel 类上），所以由
-  // Transcript.tsx 传入 → navigator 透传 → 跳转条。
+  // Transcript.tsx 传入 → navigator 透传 → 跳转条。tl2657：窗口停在中段页时
+  // Transcript 把它包装为「载入末页 + 回底」（question-jump-latest）。
   const nav = read("../components/TranscriptQuestionNavigator.tsx");
   assert.match(nav, /onJumpBottom=\{onJumpBottom\}/, "navigator 未透传 onJumpBottom");
   assert.match(nav, /onJumpBottom\?: \(\) => void/, "navigator 未声明 onJumpBottom prop");
   const transcript = read("../components/Transcript.tsx");
-  assert.match(transcript, /onJumpBottom=\{scrollToBottom\}/, "Transcript 未把内核 scrollToBottom 传给跳转条");
+  assert.match(transcript, /onJumpBottom=\{handleJumpBottom\}/, "Transcript 未把底部锚处理链传给跳转条");
+  assert.match(transcript, /question-jump-latest/, "窗口停在中段页时缺载入末页回底路径");
   const css = read("../styles.css");
   assert.match(css, /\.jump-item--bottom/, "缺底部锚样式");
   for (const locale of ["zh.ts", "en.ts", "zh-TW.ts"]) {

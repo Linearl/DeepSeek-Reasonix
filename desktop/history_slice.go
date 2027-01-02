@@ -88,10 +88,15 @@ const (
 
 // HistorySliceRequest is one page request. Cursor empty = latest page.
 type HistorySliceRequest struct {
-	Cursor  string `json:"cursor"`
+	Cursor string `json:"cursor"`
 	Turns   int    `json:"turns"`   // default 12
 	Entries int    `json:"entries"` // default 120
 	Bytes   int    `json:"bytes"`   // inline byte budget, default 512KiB
+	// BeforeTurn caps the page's newest visible turn (tl2657): the window hi
+	// shrinks to the last message with turn <= BeforeTurn, so one request
+	// lands on the target question. 0 = uncapped; cursor checks and budgets
+	// are unaffected.
+	BeforeTurn int `json:"beforeTurn,omitempty"`
 }
 
 // HistoryContentRef marks a string field that exceeded the inline threshold.
@@ -218,7 +223,37 @@ func normalizeHistorySliceRequest(req HistorySliceRequest) HistorySliceRequest {
 	if req.Bytes > maxHistorySliceBytes {
 		req.Bytes = maxHistorySliceBytes
 	}
+	if req.BeforeTurn < 0 {
+		req.BeforeTurn = 0
+	}
 	return req
+}
+
+// shrinkHistoryWindowToTurn caps the page window's hi at the first message
+// whose visible turn is greater than beforeTurn (tl2657); turns covers [0, hi).
+func shrinkHistoryWindowToTurn(turns []int, hi, beforeTurn int) int {
+	if beforeTurn <= 0 || hi <= 0 || hi > len(turns) {
+		return hi
+	}
+	if cut := sort.Search(hi, func(i int) bool { return turns[i] > beforeTurn }); cut < hi {
+		return cut
+	}
+	return hi
+}
+
+// applyBeforeTurnWindow applies a request's BeforeTurn cap to a slice source
+// window (tl2657). It returns (hi, true) when the source cannot serve the
+// target's neighbourhood and the caller must return an empty page — the
+// caller's resident window is kept rather than mis-paged.
+func applyBeforeTurnWindow(src *historySliceSource, hi, beforeTurn int) (int, bool) {
+	shrunk := shrinkHistoryWindowToTurn(src.turns, hi, beforeTurn)
+	if shrunk >= hi {
+		return hi, false
+	}
+	if shrunk <= src.windowLo {
+		return hi, true
+	}
+	return shrunk, false
 }
 
 // historySliceCursor is the opaque page position toward older history.
@@ -1220,6 +1255,11 @@ func pageHistoryEventRows(src *historySliceSource, rows []HistoryMessage, req Hi
 	src.totalTurns = turn
 	src.total = len(rows)
 	page := HistorySlice{Entries: []HistoryEntry{}, TotalTurns: turn, Digest: src.digest}
+	if hi <= 0 {
+		return page
+	}
+	// tl2657: cap the window at the target turn before the turn budget cuts.
+	hi = shrinkHistoryWindowToTurn(turns, hi, req.BeforeTurn)
 	if hi <= 0 {
 		return page
 	}

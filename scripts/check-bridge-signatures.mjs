@@ -272,7 +272,11 @@ const EXPECTED_NAMESPACE_CLASS_COUNTS = {
   // main 256 = 255 + 1（tl2573 对话本地链接目标 wire 类：LocalLinkTargetView）
   // main 255 = 256 - 1（tl2595 运行中编辑重发退役：EditAndResendView wire 类
   // 随 App.EditAndResendForTab 桥接删除而消亡——删除同笔登记，计数随件下调）
-  main: 255, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 16,
+  // provider 20 = 16 + 4（20270102 tl2657 定向 regen 后现形：CompletedRead/
+  // PausedRead/ReadCompletion/ReadPause——provider 只读数据 DTO 早已在 Go 侧，
+  // 此前工作树无生成物未现形；基线 43130b5a84 本检查已红，本笔登记收口，
+  // 行为无变化，与 fa2da12f4b 的 15→16 同判例）
+  main: 255, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 20,
   skill: 3, // tl2613: UsageReport, UsageItem, UsageRecord.
   session: 28, settingsview: 31, stats: 3, tabcore: 18, taskcatalog: 2,
   taskmonitor: 4, theme: 10, turnevent: 1, window: 1, workflow: 12, worktree: 6,

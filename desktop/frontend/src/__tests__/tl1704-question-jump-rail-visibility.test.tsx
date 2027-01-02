@@ -77,12 +77,14 @@ function finalDeclaration(selector: string, property: string): string | undefine
 
 console.log("\ntl1704 question jump rail visibility");
 
-// AC-A1 — 组件增长公式的 cap 必须解析到包含块（shell），viewport 单位判红。
+// AC-A1 — rail 高度预算只允许解析到包含块（shell），viewport 单位判红。
+// tl2657 起组件不再写内联增长高度（旧 tl1699 公式连同 70vh 类 cap 一起退役）：
+// 目录高度交给 CSS flex 填充 + .jump-bar 的 shell 相对 max-height 兜底（AC-A2）。
 // 70vh 不知道 topbar/footer 的真实高度：composer 一展开 shell 就比 rail 矮。
 // （剥掉注释再扫，注释里的「70vh」字样不算回归。）
 const componentCode = component.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
 eq(/\d+v[hw]\b/.test(componentCode), false, "component growth cap no longer uses a viewport unit (70vh-class regression goes red)");
-eq(componentCode.includes("calc(100% - 16px)"), true, "component growth cap resolves against the shell (calc(100% - 16px), tl1244 inset)");
+eq(componentCode.includes("railHeight"), false, "tl2657: no inline growth height — the catalog height resolves via CSS flex + shell-relative max-height");
 
 // AC-A2 — 样式兜底：默认 240px 高度态也必须受 shell 相对 max-height 约束
 //（刻度 ≤20 时组件不写 inline height，矮 shell 下 240px 也会溢出）。
@@ -143,10 +145,10 @@ await act(async () => {
 
 const bar = document.querySelector(".jump-bar") as HTMLElement;
 const inlineHeight = bar?.style.height ?? "";
-// jsdom 会把 min(504px, calc(100% - 16px)) 规范成 min(504px, 100% - 16px)
-// （丢 calc 字样但保留 shell 相对预算），断言按规范后的形式锁语义。
-eq(inlineHeight.includes("vh"), false, "grown rail inline height carries no viewport unit");
-eq(/100%\s*-\s*16px/.test(inlineHeight), true, "grown rail inline height caps at the shell (100% - 16px)");
+// tl2657: the catalog never writes an inline height in any state — the shell-
+// relative budget lives only in CSS (AC-A2 max-height + flex fill), so a grown
+// catalog and a short one share the same bounded path.
+eq(inlineHeight, "", "no state writes an inline rail height (CSS flex + max-height own the budget)");
 eq(document.querySelectorAll(".jump-item--bottom").length, 1, "tl1698 bottom anchor still renders with the bounded rail");
 // 底部锚复用 .jump-item class（继承定位/负 hover 语义），40 个采样刻度 + 1 锚 = 41。
 eq(document.querySelectorAll(".jump-item").length, 41, "bottom anchor reuses the .jump-item family class (40 sampled markers + 1 anchor)");

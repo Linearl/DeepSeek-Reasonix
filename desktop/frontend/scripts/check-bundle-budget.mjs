@@ -260,7 +260,11 @@ console.log("\nbundle budgets");
 // 照 09-30 步长规则 +1.0 → 513.1 含余量；上代=包171 tl2566 512.1（实测 511.103）。
 // 20270101 包173 棘轮：汇入链实测 515.7（其中基线预存超 2.3=此前合入任务所致、
 // tl2563 二期增量 +0.3），一次性抬至 516.0 后实测再涨（后续汇入分支增量），终抬 519.0 含余量（棘轮只抬不降，20270101 包173 收口实测 518.5）。
-const initialJSBudgetKiB = 519.0;
+// tl2657（20270102 no-drip 抬线）：wt 内基线对照双跑（基线 43130b5a84 实测
+// 519.2——汇入链已把基线顶过 519.0 线 0.2，抖动必炸区；本件实测 520.3，净增
+// 1.1 = 提问导航左缘虚拟化目录 + 直达/预览 store 方法 + controller 分支 +
+// i18n 词条）。照 tl2508/tl2465/tl2653 实测+1.0 先例 → 520.3+1.0=521.3。
+const initialJSBudgetKiB = 521.3;
 // larger one-shot value stands (audit ruling, no second ratchet).
 // Task 264 rebased onto the same budget: measured 470.3 KiB (collab-background
 // switch in the sessionCollab pane), also within 470.5 — same one-shot value
@@ -680,10 +684,10 @@ const rawInitialBytes = [...initialJS, ...initialCSS, ...appShellCSS]
 // tl2448 顺手收口（20261223）：tl2432 与 tl2430 同日双抬线滚合冲突残留——
 // 两侧抬线 commit 均已在主线，棘轮 no-drip 取 max：2731.8（tl2432 线）胜出；
 // tl2430 线 2729.2（实测 2728.8，refSendFace+useController 接线）留痕于本注。
-const rawInitialBudgetKiB = 2762.6; // tl2653（20270101 no-drip 抬线）：wt 内基线对照双跑（基线 f31ef6dc1b 实测 2761.5 / 本件实测 2761.6，本件自身仅 +0.1=未分组组件 raw 增量，抖动级）——超线 10.5/10.6 主因包173 收口抬线后汇入的 #148/#149 dependabot npm 升级（同环境双跑已证基线即超）。照 tl2433/fecb9df788 先例（实测+1.0 向上取一位小数）：2761.6+1.0=2762.6，留 1.0 抖动余量 // tl2433→包173 收口棘轮（20270101）：汇入链实测 2749.5 超 2738.2 线 11.3（raw ratchet step ~+10 KiB 惯例，2520 先例）→ 2751.0 含余量 // tl2433（20261224 no-drip 抬线）：2737.1→2738.2——本件实测 2737.133（wt 内基线对照双跑：基线 d5d62a5f3c 实测 2737.033 对旧线余量仅 67B=贴线抖动必炸区；本件 CommandPalette/App open 边沿重放 +102B=+0.100 → 超线 34B，显示 2737.1/2737.1 恰等被一位小数吞差异）。抬线幅度照包144/tl2437/tl2361 棘轮先例（实测+1.0 且取一位小数向上）：2737.133+1.0=2738.133→2738.2，留 1.07 抖动余量。上代=tl2437 线 2737.1（合并点实测 2737.04 上取整）
+const rawInitialBudgetKiB = 2770.8; // tl2657（20270102 no-drip 抬线）：wt 内基线对照双跑（基线 43130b5a84 同脚本口径实测 2764.2——汇入链已把基线顶过 2762.6 线 1.6，预存超非本件；本件实测 2769.8，净增 5.6 = 提问导航左缘虚拟化目录组件 + store 直达/预览方法 + controller 分支 + questionNav 词条×3 语种）。照 tl2653 先例（实测+1.0 向上取一位小数）：2769.8+1.0=2770.8，留 1.0 抖动余量 // tl2653（20270101 no-drip 抬线）：wt 内基线对照双跑（基线 f31ef6dc1b 实测 2761.5 / 本件实测 2761.6，本件自身仅 +0.1=未分组组件 raw 增量，抖动级）——超线 10.5/10.6 主因包173 收口抬线后汇入的 #148/#149 dependabot npm 升级（同环境双跑已证基线即超）。照 tl2433/fecb9df788 先例（实测+1.0 向上取一位小数）：2761.6+1.0=2762.6，留 1.0 抖动余量 // tl2433→包173 收口棘轮（20270101）：汇入链实测 2749.5 超 2738.2 线 11.3（raw ratchet step ~+10 KiB 惯例，2520 先例）→ 2751.0 含余量 // tl2433（20261224 no-drip 抬线）：2737.1→2738.2——本件实测 2737.133（wt 内基线对照双跑：基线 d5d62a5f3c 实测 2737.033 对旧线余量仅 67B=贴线抖动必炸区；本件 CommandPalette/App open 边沿重放 +102B=+0.100 → 超线 34B，显示 2737.1/2737.1 恰等被一位小数吞差异）。抬线幅度照包144/tl2437/tl2361 棘轮先例（实测+1.0 且取一位小数向上）：2737.133+1.0=2738.133→2738.2，留 1.07 抖动余量。上代=tl2437 线 2737.1（合并点实测 2737.04 上取整）
 // [fork note] the smallest one-decimal ratchet. Bumped to 2_461.0 for the serve pool
 assertBudget("initial raw JavaScript and CSS", rawInitialBytes, rawInitialBudgetKiB * 1024);
 // [fork note] 2026-09-15: measured 1102.2 KiB raw - same pre-existing growth as the
 // gzip budget above; re-set from the measured value with headroom.
   // 2520: raw ratchet step widened to ~+10 KiB (user 2026-09-20). Merge batch measured 2511.8 (tasks 185/181/collab frontend).
-assertBudget("largest initial JavaScript chunk raw", largestInitialJSRaw, 992.1 * 1024); // tl2653（20270101 no-drip 抬线）：wt 内基线对照双跑（基线 f31ef6dc1b 实测 991.1 / 本件实测 991.1，等值）——超线 4.1 非本件增量所致，系 #148/#149 dependabot npm 升级汇入后基线即超。照本线 tl2528/tl2508 先例（实测+1.0）：991.1+1.0=992.1；本件未分组组件自身对 raw 等值。触红排查路径同 initial 线=懒边界泄漏优先 // tl2528（20261227 no-drip 抬线）：984.7→987.0——本件实测 986.0（+1.3：generate_speech 工具卡 ViewedAudio 组件+locale tts 族 6 键三语+ToolCard 解析行入 index chunk，同 zlib 静态消费机理非懒边界泄漏）。抬线照本线 tl2508/tl2465 棘轮先例（实测+1.0）：986.0+1.0=987.0。上代=tl2508 上调 984.7（实测 983.7）。触红排查路径同 initial 线=懒边界泄漏优先 // 棘轮史台账: docs/bundle-budget-ratchet台账.md
+assertBudget("largest initial JavaScript chunk raw", largestInitialJSRaw, 994.7 * 1024); // tl2657（20270102 no-drip 抬线）：本件实测 993.7（+1.6：QuestionJumpBar 左缘虚拟化目录重构 + store 直达/预览方法 + controller 分支随 index chunk，与 raw 总额线同机理非懒边界泄漏）。照本线 tl2528/tl2508 先例（实测+1.0）：993.7+1.0=994.7 // tl2653（20270101 no-drip 抬线）：wt 内基线对照双跑（基线 f31ef6dc1b 实测 991.1 / 本件实测 991.1，等值）——超线 4.1 非本件增量所致，系 #148/#149 dependabot npm 升级汇入后基线即超。照本线 tl2528/tl2508 先例（实测+1.0）：991.1+1.0=992.1；本件未分组组件自身对 raw 等值。触红排查路径同 initial 线=懒边界泄漏优先 // tl2528（20261227 no-drip 抬线）：984.7→987.0——本件实测 986.0（+1.3：generate_speech 工具卡 ViewedAudio 组件+locale tts 族 6 键三语+ToolCard 解析行入 index chunk，同 zlib 静态消费机理非懒边界泄漏）。抬线照本线 tl2508/tl2465 棘轮先例（实测+1.0）：986.0+1.0=987.0。上代=tl2508 上调 984.7（实测 983.7）。触红排查路径同 initial 线=懒边界泄漏优先 // 棘轮史台账: docs/bundle-budget-ratchet台账.md

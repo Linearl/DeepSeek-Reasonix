@@ -3,12 +3,14 @@ import type { Item } from "./useController";
 import {
   activeQuestionTurn,
   assistantResponsesByUser,
+  attachmentOnlyQuestionText,
   compactQuestionText,
   lastQuestionTurn,
   questionAnchorId,
   questionTurnsById,
   type QuestionAnchor,
   type QuestionAnchorPosition,
+  type QuestionPreviewStatus,
 } from "./transcriptGrouping";
 
 export function useTranscriptQuestions(
@@ -27,16 +29,39 @@ export function useTranscriptQuestions(
     // tl2251: each anchor carries its turn's first assistant reply so the jump
     // bar's hover preview shows both sides (empty for streaming/tool-only turns).
     const responses = assistantResponsesByUser(items);
+    // tl2657: turns with a still-streaming assistant reply preview as
+    // "generating" — never confuse them with settled unanswered turns.
+    const streamingByUser = new Set<string>();
+    let pendingUserId: string | null = null;
+    for (const item of items) {
+      if (item.kind === "user") {
+        pendingUserId = item.id;
+      } else if (pendingUserId !== null && item.kind === "assistant") {
+        if (item.streaming) streamingByUser.add(pendingUserId);
+        else if (item.text.trim() !== "") pendingUserId = null;
+      }
+    }
     let nextTurn = historyStartTurn > 0 ? historyStartTurn - 1 : 0;
     for (const item of items) {
       if (item.kind !== "user") continue;
       const turn = item.historyTurn != null && item.historyTurn > 0 ? item.historyTurn - 1 : nextTurn;
+      const text = compactQuestionText(item.text);
+      const response = responses.get(item.id) || undefined;
+      // tl2657: answered → generating → attachment-only → unanswered.
+      const status: QuestionPreviewStatus = response
+        ? "answered"
+        : streamingByUser.has(item.id)
+          ? "streaming"
+          : attachmentOnlyQuestionText(text)
+            ? "attachments-only"
+            : "unanswered";
       loaded.set(turn, {
         id: item.id,
-        text: compactQuestionText(item.text),
+        text,
         turn,
         checkpointTurn: item.checkpointTurn,
-        response: responses.get(item.id) || undefined,
+        response,
+        status,
       });
       nextTurn = Math.max(nextTurn, turn + 1);
     }

@@ -126,8 +126,11 @@ export interface TranscriptProjection {
 
 export interface LoadOlderResult extends TranscriptProjection {
   /** "prepend": page older items; "reload": cursor went stale, full latest replace;
-   *  "exhausted": the store itself says nothing older exists (task 255). */
-  kind: "prepend" | "reload" | "exhausted";
+   *  "exhausted": the store itself says nothing older exists (task 255);
+   *  "jump": tl2657 cross-page direct jump — the resident window was REPLACED
+   *  by a page cut around the target turn; the gap between the page and the
+   *  latest content is preserved (never stitched). */
+  kind: "prepend" | "reload" | "exhausted" | "jump";
   /** Items contributed by the older page (kind === "prepend"). */
   prependItems: Item[];
   /** Existing item ids superseded by cross-page tool merges (kind === "prepend"). */
@@ -138,6 +141,14 @@ export interface TranscriptContentChange {
   tabId: string;
   /** Re-converted items keyed by their stable item id. */
   patches: Record<string, Item>;
+}
+
+/** tl2657: on-demand excerpt for a question outside the resident window —
+ *  the question text plus its first visible assistant reply ("" when none). */
+export interface QuestionTurnPreview {
+  turn: number;
+  text: string;
+  response: string;
 }
 
 
@@ -1400,6 +1411,127 @@ export class TranscriptStore {
       return { ...this.projectionOf(session), kind: "prepend", prependItems: items, removeIds };
     } finally {
       if (session.olderInFlightGeneration === generation) session.olderInFlightGeneration = undefined;
+    }
+  }
+
+  /**
+   * tl2657 跨页直达：一次请求切出目标回合附近的页并替换驻留窗口。
+   *
+   * 后端 BeforeTurn 把页窗口的上界压到目标问——距离不再线性换请求数与正文
+   * 装载量。窗口替换天然保留跨页空档语义（目标页与最新内容之间不拼接）；
+   * 向老方向沿用页面的 nextCursor，回底方向走 loadLatest。身份防护逐条复用
+   * loadOlder 的链：generation 捕获、stale → loadLatest reload、同指纹校验、
+   * olderInFlightGeneration 单飞——过期响应一律丢弃，绝不覆盖在用窗口。
+   * 失败路径不 publish（调用方正文与分页入口原样保留）。
+   */
+  async loadPageNearTurn(
+    tabId: string,
+    sessionPath: string,
+    targetTurn: number,
+    options: { turns?: number; entries?: number; bytes?: number } = {},
+  ): Promise<LoadOlderResult | undefined> {
+    if (!Number.isInteger(targetTurn) || targetTurn < 0) return undefined;
+    const key = sessionKeyFor(tabId, sessionPath);
+    const session = this.sessions.get(key);
+    if (!session || session.records.length === 0) {
+      // Evicted or never loaded: there is no reading position to protect, so
+      // the direct page still lands — as a fresh replace.
+      const slice = await this.fetchSlice(tabId, { cursor: "", beforeTurn: targetTurn + 1, ...options });
+      if (slice.stale) return undefined;
+      const fresh = this.newSession(key, tabId, sessionPath);
+      fresh.generation += 1;
+      const generation = fresh.generation;
+      this.sessions.set(key, fresh);
+      const { projection, commit } = this.deferredPageOf(fresh, generation, key, slice);
+      if (!commit()) return undefined;
+      return { ...projection, kind: "jump", prependItems: [], removeIds: [] };
+    }
+    if (session.olderInFlightGeneration === session.generation) return undefined;
+    const generation = session.generation;
+    session.olderInFlightGeneration = generation;
+    try {
+      // beforeTurn = target+1：后端可见回合 1-based，窗口上界是「最后一个
+      // 可见回合 <= beforeTurn」——目标问自身必须留在页内。
+      const slice = await this.fetchSlice(tabId, { cursor: "", beforeTurn: targetTurn + 1, ...options });
+      if (this.sessions.get(key) !== session || session.generation !== generation) return undefined;
+      if (slice.stale) {
+        const projection = await this.loadLatest(tabId, sessionPath, options);
+        return projection ? { ...projection, kind: "reload", prependItems: [], removeIds: [] } : undefined;
+      }
+      if (!sameFingerprint(session, slice)) {
+        // The backend raced a rewrite. Never replace the reading window with
+        // rows from a different canonical state — reload latest instead.
+        const projection = await this.loadLatest(tabId, sessionPath, options);
+        return projection ? { ...projection, kind: "reload", prependItems: [], removeIds: [] } : undefined;
+      }
+      const { projection, commit } = this.deferredPageOf(session, generation, key, slice);
+      if (!commit()) return undefined;
+      return { ...projection, kind: "jump", prependItems: [], removeIds: [] };
+    } finally {
+      if (session.olderInFlightGeneration === generation) session.olderInFlightGeneration = undefined;
+    }
+  }
+
+  // tl2657 逐问预览的按需摘录缓存：窗口外的问悬停时读一小段，LRU 有界。
+  private readonly previewCache = new Map<string, QuestionTurnPreview>();
+  private readonly previewInFlight = new Map<string, Promise<QuestionTurnPreview | undefined>>();
+  private static readonly PREVIEW_CACHE_LIMIT = 32;
+
+  /**
+   * tl2657 逐问预览：窗口外目标问的小预算摘录（提问 + 首条可见回复）。
+   *
+   * 只读不驻留——slice 不 commit 进任何会话窗口，浏览候选永远不改变阅读
+   * 位置；不解码不相干的大工具结果（entries/bytes 双预算）。同一目标的
+   * 在途读单飞；缓存按 (tab,turn) LRU 32 条。切标签后的迟到响应由调用方
+   * 以 hover 状态驱动丢弃；store 层只保证不再写入已替换目标。
+   */
+  async previewTurnSnapshot(tabId: string, sessionPath: string, turn: number): Promise<QuestionTurnPreview | undefined> {
+    if (!Number.isInteger(turn) || turn < 0) return undefined;
+    const cacheKey = `${sessionKeyFor(tabId, sessionPath)}\n${turn}`;
+    const cached = this.previewCache.get(cacheKey);
+    if (cached) {
+      this.previewCache.delete(cacheKey);
+      this.previewCache.set(cacheKey, cached);
+      return { ...cached };
+    }
+    const inFlight = this.previewInFlight.get(cacheKey);
+    if (inFlight) return inFlight;
+    const request = (async (): Promise<QuestionTurnPreview | undefined> => {
+      // 2 回合 × 小条目预算：只取目标问自身的最小邻域，绝不预载正文。
+      const slice = await this.fetchSlice(tabId, {
+        cursor: "", beforeTurn: turn + 1, turns: 2, entries: 12, bytes: 96 * 1024,
+      });
+      if (slice.stale) return undefined;
+      let text = "";
+      let response = "";
+      for (const entry of asArray<HistoryEntry>(slice.entries)) {
+        if (entry.turn !== turn + 1) continue;
+        const content = (entry.message.content ?? "").replace(/\s+/g, " ").trim();
+        if (!text && entry.message.role === "user") text = content;
+        else if (!response && entry.message.role === "assistant" && content !== "") response = content;
+        if (text && response) break;
+      }
+      if (!text) return undefined;
+      const snapshot: QuestionTurnPreview = { turn, text, response };
+      this.previewCache.set(cacheKey, { turn, text, response });
+      while (this.previewCache.size > TranscriptStore.PREVIEW_CACHE_LIMIT) {
+        const oldest = this.previewCache.keys().next().value;
+        if (oldest === undefined) break;
+        this.previewCache.delete(oldest);
+      }
+      return snapshot;
+    })();
+    this.previewInFlight.set(cacheKey, request);
+    const settled = await request.finally(() => {
+      if (this.previewInFlight.get(cacheKey) === request) this.previewInFlight.delete(cacheKey);
+    });
+    return settled;
+  }
+
+  /** Drop cached preview excerpts for one session (identity changed). */
+  dropPreviewCache(sessionPath: string): void {
+    for (const key of Array.from(this.previewCache.keys())) {
+      if (key.includes(sessionPath)) this.previewCache.delete(key);
     }
   }
 

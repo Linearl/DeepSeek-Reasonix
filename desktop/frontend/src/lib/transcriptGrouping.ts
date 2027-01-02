@@ -2,6 +2,14 @@ import { replaceAttachmentRefsForDisplay } from "./attachmentDisplay";
 import { JUMP_PREVIEW_RESPONSE_MAX_CHARS } from "./jumpPreview";
 import type { Item } from "./useController";
 
+/**
+ * tl2657: per-question preview state. Distinguishes answered turns from
+ * in-flight ones (streaming), attachment-only prompts (no reply, no prompt
+ * text beyond attachment references), plain unanswered turns, and turns the
+ * navigator has not loaded yet (index-pending, assigned at the rail layer).
+ */
+export type QuestionPreviewStatus = "answered" | "streaming" | "attachments-only" | "unanswered" | "index-pending";
+
 export type QuestionAnchor = {
   id: string;
   text: string;
@@ -11,7 +19,19 @@ export type QuestionAnchor = {
    *  jump bar's hover preview response segment; absent when there is none. */
   response?: string;
   loaded?: boolean;
+  /** tl2657: preview state of the turn (undefined = legacy callers). */
+  status?: QuestionPreviewStatus;
 };
+
+/**
+ * tl2657: a prompt whose visible text is only attachment references
+ * ("[image]", "[file:name]") after display replacement — the preview must
+ * label it as attachment-only instead of a bare unanswered turn.
+ */
+export function attachmentOnlyQuestionText(text: string): boolean {
+  if (text.trim() === "") return false;
+  return text.replace(/\[(?:image|file:[^\]]*)\]/g, "").replace(/\s+/g, "").length === 0;
+}
 export type QuestionAnchorPosition = { turn: number; top: number };
 
 export function activeQuestionTurn(

@@ -86,7 +86,7 @@ import { effectiveMaxResidentSessions } from "./resourceBudgets";
 import { canReleaseTabState, protectedRuntimeTabs } from "./tabStateEviction";
 import { prefetchMruTabs, type PrefetchCandidate } from "./transcriptPrefetch";
 import { hydrateIdentityCurrent, olderSessionGeneration, sameGeneration, sessionRefresh } from "./sessionIdentity";
-import { historyPageRequestBudget } from "./historyPaging";
+import { historyPageRequestBudget, historyDirectJumpBudget, shouldJumpDirectly } from "./historyPaging";
 import { createUniqueItemIDAllocator } from "./historyItemIds";
 import { withRemoteProviderUnreachable, withRemoteTurnInterrupted } from "./remoteTurnState";
 import type { NavigationResult, SurfaceDataCommit, SurfaceDataOutcome } from "./navigationSurfaceTransition";
@@ -791,7 +791,7 @@ export type ControllerLiveStore = {
 };
 export type HistoryMutationKind = "replace" | "prepend" | "append" | "patch";
 export type HistoryMutation = { seq: number; kind: HistoryMutationKind };
-export type HistoryLoadTrigger = "viewport-user" | "question-jump" | "retry" | "auto-fill";
+export type HistoryLoadTrigger = "viewport-user" | "question-jump" | "question-jump-latest" | "retry" | "auto-fill";
 export type HydrateReason = "switch-tab" | "new-session" | "resume-session" | "open-topic" | "startup" | "rewind" | "session-changed" | "synthesize-done" | "session-follow" | "delivery-stall";
 type SyncActiveTabOptions = { preserveCachedHistory?: boolean; navigationIntentSeq?: number; surfacePolicy?: HydrateSurfacePolicy; deferHydration?: boolean };
 // A ticketed StartTopicActivation in flight. Only the latest one is tracked:
@@ -5048,6 +5048,9 @@ export function useController(secondaryTabId?: string | null | (() => string | n
   // lock-out in task 101 happens; the guard self-heals from these.
   const historyOlderStartedAtByTab = useRef(new Map<string, number>());
   const historyOlderInFlightByTab = useRef(new Map<string, Promise<boolean>>());
+  // tl2657: in-flight cross-page direct jump per tab, keyed by target turn —
+  // same-target callers join, a different target never joins (never wrong-jump).
+  const historyJumpInFlightByTab = useRef(new Map<string, { turn: number; run: Promise<boolean> }>());
   const cancelHydrateSeq = useRef(new Map<string, number>());
   const turnEventProjector = useRef(new TurnEventProjector()).current;
   // 任务469: a prompt stranded behind a stalled gap repair re-presents through
@@ -6111,6 +6114,92 @@ export function useController(secondaryTabId?: string | null | (() => string | n
     if (!isRetry) {
       const inFlight = historyOlderInFlightByTab.current.get(targetTabId);
       if (inFlight) return inFlight;
+    }
+
+    // ── tl2657 跨页直达与回底 ──────────────────────────────────────────────
+    // 两个分支复用 older 请求的 loading 闸与 in-flight 纪律：同一时刻仍只有
+    // 一个历史页请求在飞，迟到响应由 store 代次防护与调用 seq 丢弃。
+    const jumpState = statesRef.current.get(targetTabId);
+    const jumpSessionPath = jumpState?.meta?.sessionPath ?? "";
+    if (trigger === "question-jump-latest") {
+      // 跳转后的「回到底部」：窗口停在中段页时，底部锚要的是 loadLatest
+      // 整页替换 + 跟尾，而不是把当前窗口滚到它的底。失败静默保留在用正文
+      // （草稿与分页入口不动），用户可再次点击。
+      const runLatest = (async (): Promise<boolean> => {
+        try {
+          const projection = await getTranscriptStore().loadLatest(targetTabId, jumpSessionPath);
+          if (!projection) return false;
+          dispatchTo(targetTabId, {
+            type: "history_replace",
+            items: projection.items,
+            startTurn: projection.startTurn,
+            totalTurns: projection.totalTurns,
+            hasOlder: projection.hasOlder,
+            revision: projection.revisionKnown ? projection.revision : undefined,
+            digest: projection.digest || undefined,
+            retainPendingSubmission: true,
+          });
+          addBreadcrumb("tab.hydrate", `history jump-latest ${targetTabId} turns=${projection.startTurn}-${projection.endTurn}/${projection.totalTurns}`);
+          return true;
+        } catch (err) {
+          reportFrontendLog("history-paging", "jump-latest unavailable", `tab=${targetTabId} err=${errorMessage(err)}`, "warn");
+          return false;
+        } finally {
+          historyOlderInFlightByTab.current.delete(targetTabId);
+        }
+      })();
+      historyOlderInFlightByTab.current.set(targetTabId, runLatest);
+      return runLatest;
+    }
+    if (trigger === "question-jump" && targetTurn !== undefined && jumpState
+      && shouldJumpDirectly(jumpState.historyStartTurn, targetTurn)) {
+      // 目标问在当前窗口一次 prepend 预算（HISTORY_JUMP_MAX_TURNS）够不着：
+      // 逐页线性补读按距离放大请求数与正文装载量——改走 BeforeTurn 直达页
+      // 整窗替换。目标页与最新内容之间的空档按跨页语义保留（不拼接、不错
+      // 跳）；失败路径不 publish，正文与分页入口原样保留。
+      const inFlightJump = historyJumpInFlightByTab.current.get(targetTabId);
+      // 同目标的在途直达可以 join；不同目标不 join——store 的代次单飞会让
+      // 后到的直达快速失败，导航层 retry 再按新目标发一次（宁可不跳不错跳）。
+      if (inFlightJump && inFlightJump.turn === targetTurn) return inFlightJump.run;
+      const jumpTurn = targetTurn;
+      let runJump: Promise<boolean>;
+      runJump = (async (): Promise<boolean> => {
+        dispatchTo(targetTabId, { type: "history_older_start" });
+        try {
+          const result = await getTranscriptStore().loadPageNearTurn(
+            targetTabId, jumpSessionPath, jumpTurn + 1, historyDirectJumpBudget());
+          if (!result || result.kind === "exhausted") {
+            dispatchTo(targetTabId, { type: "history_older_error", error: "history page unavailable" });
+            reportFrontendLog("history-paging", "direct jump page unavailable", `tab=${targetTabId} turn=${jumpTurn + 1}`, "warn");
+            return false;
+          }
+          dispatchTo(targetTabId, {
+            type: "history_replace",
+            items: result.items,
+            startTurn: result.startTurn,
+            totalTurns: result.totalTurns,
+            hasOlder: result.hasOlder,
+            revision: result.revisionKnown ? result.revision : undefined,
+            digest: result.digest || undefined,
+            retainPendingSubmission: true,
+          });
+          addBreadcrumb("tab.hydrate", `history direct-jump ${targetTabId} turn=${jumpTurn + 1} page=${result.startTurn}-${result.endTurn}/${result.totalTurns}`);
+          return true;
+        } catch (err) {
+          dispatchTo(targetTabId, { type: "history_older_error", error: errorMessage(err) });
+          reportFrontendLog("history-paging", "direct jump failed", `tab=${targetTabId} turn=${jumpTurn + 1} err=${errorMessage(err)}`, "warn");
+          return false;
+        } finally {
+          // 同 turn 的在途条目必然是本 run（同目标重复调用已在上面 join 返回），
+          // 不需要引用 runJump 自身（TS2454：闭包早于赋值）。
+          const entry = historyJumpInFlightByTab.current.get(targetTabId);
+          if (entry && entry.turn === jumpTurn) historyJumpInFlightByTab.current.delete(targetTabId);
+          const settled = statesRef.current.get(targetTabId);
+          if (settled?.historyOlderLoading) dispatchTo(targetTabId, { type: "history_older_error" });
+        }
+      })();
+      historyJumpInFlightByTab.current.set(targetTabId, { turn: targetTurn, run: runJump });
+      return runJump;
     }
 
     let state = statesRef.current.get(targetTabId);
