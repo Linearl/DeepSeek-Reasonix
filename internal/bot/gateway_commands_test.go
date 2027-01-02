@@ -3,8 +3,6 @@ package bot
 import (
 	"context"
 	"fmt"
-	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,8 +16,7 @@ import (
 )
 
 func TestGatewayNormalizesNumericApprovalShortcutsOnlyWhenPending(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(GatewayConfig{}, nil, logger)
+	gw := newTestGateway(GatewayConfig{}, nil)
 	key := "session-key"
 
 	if _, ok := gw.normalizeApprovalShortcut(key, "1"); ok {
@@ -48,8 +45,7 @@ func TestGatewayNormalizesNumericApprovalShortcutsOnlyWhenPending(t *testing.T) 
 }
 
 func TestGatewayNormalizesTaskGrantRecoveryShortcuts(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(GatewayConfig{}, nil, logger)
+	gw := newTestGateway(GatewayConfig{}, nil)
 	key := "recovery-key"
 	gw.controllers[key] = &sessionState{
 		pendingApprovals: map[string]event.Approval{
@@ -70,8 +66,7 @@ func TestGatewayNormalizesTaskGrantRecoveryShortcuts(t *testing.T) {
 }
 
 func TestGatewayNormalizesAskShortcutForPendingAsk(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(GatewayConfig{}, nil, logger)
+	gw := newTestGateway(GatewayConfig{}, nil)
 	key := "session-key"
 
 	if _, ok := gw.normalizeAskShortcut(key, "1"); ok {
@@ -120,8 +115,7 @@ func TestGatewayNormalizesAskShortcutForPendingAsk(t *testing.T) {
 }
 
 func TestGatewayNumericApprovalShortcutActiveWithoutPendingSendsGuidance(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(GatewayConfig{Allowlist: AllowlistConfig{AllowAll: true}}, nil, logger)
+	gw := newTestGateway(GatewayConfig{Allowlist: AllowlistConfig{AllowAll: true}}, nil)
 	adapter := newFakeAdapter(PlatformWeixin, "fake-weixin")
 	binding := AdapterBinding{ID: "weixin-weixin", Domain: "weixin", Platform: PlatformWeixin, Adapter: adapter}
 	msg := InboundMessage{
@@ -151,8 +145,7 @@ func TestGatewayNumericApprovalShortcutActiveWithoutPendingSendsGuidance(t *test
 }
 
 func TestGatewayApproveWithoutSessionSendsGuidance(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(GatewayConfig{}, nil, logger)
+	gw := newTestGateway(GatewayConfig{}, nil)
 	adapter := newFakeAdapter(PlatformWeixin, "fake-weixin")
 	msg := InboundMessage{ChatType: ChatDM, ChatID: "chat", UserID: "user", Text: "/approve 1"}
 
@@ -168,7 +161,7 @@ func TestGatewayApproveWithoutSessionSendsGuidance(t *testing.T) {
 }
 
 func TestGatewayYoloCommandUpdatesCurrentSessionAndConnectionDefault(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	var persistedMode string
 	var persistedConnection string
 	gw := NewGateway(GatewayConfig{
@@ -215,7 +208,7 @@ func TestGatewayYoloCommandUpdatesCurrentSessionAndConnectionDefault(t *testing.
 }
 
 func TestGatewayUpdateConnectionToolApprovalModeUpdatesHashedActiveSessions(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	gw := NewGateway(GatewayConfig{
 		ToolApprovalMode: "ask",
 		ConnectionChannels: map[string]ChannelConfig{
@@ -250,7 +243,7 @@ func TestGatewayUpdateConnectionToolApprovalModeUpdatesHashedActiveSessions(t *t
 }
 
 func TestGatewayUpdateConnectionToolApprovalModeInheritsGatewayDefault(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	gw := NewGateway(GatewayConfig{
 		ToolApprovalMode: control.ToolApprovalAuto,
 		ConnectionChannels: map[string]ChannelConfig{
@@ -290,8 +283,7 @@ func TestGatewayUpdateConnectionToolApprovalModeInheritsGatewayDefault(t *testin
 }
 
 func TestGatewayApprovalReplyUnblocksWedgedTurn(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(GatewayConfig{Allowlist: AllowlistConfig{AllowAll: true}}, nil, logger)
+	gw := newTestGateway(GatewayConfig{Allowlist: AllowlistConfig{AllowAll: true}}, nil)
 	adapter := newFakeAdapter(PlatformFeishu, "fake-feishu")
 	binding := AdapterBinding{ID: "feishu", Platform: PlatformFeishu, Adapter: adapter}
 	msg := InboundMessage{
@@ -344,8 +336,7 @@ func TestGatewayApprovalReplyUnblocksWedgedTurn(t *testing.T) {
 }
 
 func TestGatewayAskReplyUnblocksWedgedTurn(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(GatewayConfig{Allowlist: AllowlistConfig{AllowAll: true}}, nil, logger)
+	gw := newTestGateway(GatewayConfig{Allowlist: AllowlistConfig{AllowAll: true}}, nil)
 	adapter := newFakeAdapter(PlatformFeishu, "fake-feishu")
 	binding := AdapterBinding{ID: "feishu", Platform: PlatformFeishu, Adapter: adapter}
 	msg := InboundMessage{
@@ -398,7 +389,7 @@ func TestGatewayAskReplyUnblocksWedgedTurn(t *testing.T) {
 }
 
 func TestGatewayModeCommandSupportsAskAutoAndStatus(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	gw := NewGateway(GatewayConfig{
 		ConnectionChannels: map[string]ChannelConfig{
 			"weixin-weixin": {ToolApprovalMode: "ask"},
@@ -439,8 +430,7 @@ func TestGatewayModeCommandSupportsAskAutoAndStatus(t *testing.T) {
 }
 
 func TestGatewayHelpMentionsYoloCommands(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(GatewayConfig{}, nil, logger)
+	gw := newTestGateway(GatewayConfig{}, nil)
 	adapter := newFakeAdapter(PlatformFeishu, "fake-feishu")
 	msg := InboundMessage{ChatType: ChatDM, ChatID: "chat", UserID: "user", Text: "/help"}
 
@@ -459,7 +449,7 @@ func TestGatewayHelpMentionsYoloCommands(t *testing.T) {
 }
 
 func TestGatewayProjectCommandsListAndUseProjectOverride(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	base := t.TempDir()
 	alpha := filepath.Join(base, "alpha-project")
 	beta := filepath.Join(base, "beta-project")
@@ -509,7 +499,7 @@ func TestGatewayProjectCommandsListAndUseProjectOverride(t *testing.T) {
 
 func TestGatewaySessionsSearchAndAttachSessionOverride(t *testing.T) {
 	t.Setenv("REASONIX_HOME", t.TempDir())
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	projectRoot := filepath.Join(t.TempDir(), "attach-project")
 	if err := os.MkdirAll(projectRoot, 0o755); err != nil {
 		t.Fatal(err)
@@ -554,7 +544,7 @@ func TestGatewaySessionsSearchAndAttachSessionOverride(t *testing.T) {
 }
 
 func TestGatewayTestSendToAdapter(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	ts := &testSenderAdapter{fakeAdapter: newFakeAdapter(PlatformDingtalk, "dingtalk")}
 	gw := NewGatewayWithAdapterBindings(GatewayConfig{}, []AdapterBinding{{
 		ID:       "dingtalk",
@@ -580,7 +570,7 @@ func TestGatewayTestSendToAdapter(t *testing.T) {
 }
 
 func TestGatewayTestSendToAdapterUnsupported(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	gw := NewGatewayWithAdapterBindings(GatewayConfig{}, []AdapterBinding{{
 		ID:       "feishu-lark",
 		Domain:   "lark",
@@ -619,7 +609,7 @@ func TestParseModelSelector(t *testing.T) {
 }
 
 func TestHandleModelCommand(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	gw := NewGatewayWithAdapterBindings(GatewayConfig{Model: "deepseek/deepseek-v4-flash"}, []AdapterBinding{}, logger)
 	msg := InboundMessage{Platform: PlatformWeixin, ConnectionID: "weixin-weixin", Domain: "weixin", ChatType: ChatDM, ChatID: "chat", UserID: "user"}
 	key := BuildSessionKey(msg.Session())
@@ -656,7 +646,7 @@ func TestHandleModelCommand(t *testing.T) {
 // TestHandleModelCommandRejectsUnresolvableModel: /model 切换前必须预校验
 // 模型；无效模型直接拒绝且不写入覆盖（失败原子性，保留当前 controller）。
 func TestHandleModelCommandRejectsUnresolvableModel(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	gw := NewGatewayWithAdapterBindings(GatewayConfig{
 		Model: "deepseek/deepseek-v4-flash",
 		ModelResolver: func(ref string) error {

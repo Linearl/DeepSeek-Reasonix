@@ -284,6 +284,17 @@ func (c *blockingAskController) AnswerQuestion(id string, answers []event.AskAns
 	c.once.Do(func() { c.answered <- answers })
 }
 
+// newTestLogger is the shared discard logger constructor for gateway tests.
+func newTestLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+// newTestGateway is the shared gateway constructor over the test discard
+// logger. Call sites that need the logger separately keep newTestLogger().
+func newTestGateway(cfg GatewayConfig, adapters map[Platform]Adapter) *BotGateway {
+	return NewGateway(cfg, adapters, newTestLogger())
+}
+
 func TestFakeAdapterInterface(t *testing.T) {
 	fa := newFakeAdapter(PlatformQQ, "fake-qq")
 
@@ -329,7 +340,7 @@ func TestGatewayConstructAndStop(t *testing.T) {
 		Allowlist:     AllowlistConfig{Enabled: false},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	gw := NewGateway(cfg, map[Platform]Adapter{
 		PlatformQQ: newFakeAdapter(PlatformQQ, "fake-qq"),
 	}, logger)
@@ -349,7 +360,7 @@ func TestGatewayStartsHealthyAdaptersWhenOneFails(t *testing.T) {
 	good := newFakeAdapter(PlatformFeishu, "good-feishu")
 	bad := newFakeAdapter(PlatformWeixin, "bad-weixin")
 	bad.startErr = errors.New("missing token")
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	gw := NewGatewayWithAdapterBindings(cfg, []AdapterBinding{
 		{ID: "feishu-lark", Platform: PlatformFeishu, Adapter: good},
 		{ID: "weixin-weixin", Platform: PlatformWeixin, Adapter: bad},
@@ -376,7 +387,7 @@ func TestGatewayStartsHealthyAdaptersWhenOneFails(t *testing.T) {
 
 func TestGatewaySendToAdapterReleasesLockBeforeSend(t *testing.T) {
 	adapter := newBlockingSendAdapter(PlatformFeishu, "blocking-feishu")
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	gw := NewGatewayWithAdapterBindings(GatewayConfig{}, []AdapterBinding{{
 		ID:       "feishu-lark",
 		Domain:   "lark",
@@ -425,7 +436,7 @@ func TestGatewayReturnsErrorWhenAllAdaptersFail(t *testing.T) {
 	}
 	bad := newFakeAdapter(PlatformWeixin, "bad-weixin")
 	bad.startErr = errors.New("missing token")
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	gw := NewGatewayWithAdapterBindings(cfg, []AdapterBinding{
 		{ID: "weixin-weixin", Platform: PlatformWeixin, Adapter: bad},
 	}, logger)
@@ -458,8 +469,7 @@ func TestGatewayRuntimeOverridePreservesControllersWithActiveWork(t *testing.T) 
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-			gw := NewGateway(GatewayConfig{}, nil, logger)
+			gw := newTestGateway(GatewayConfig{}, nil)
 			msg := InboundMessage{Platform: PlatformFeishu, ChatType: ChatDM, ChatID: "chat", UserID: "user"}
 			key := BuildSessionKey(msg.Session())
 			ctrl := &runtimeStatusBotController{status: tc.status, workspaceRoot: "/old"}
@@ -487,7 +497,7 @@ func TestGatewayRuntimeOverridePreservesControllersWithActiveWork(t *testing.T) 
 }
 
 func TestGatewayDefersProfileMismatchWhileBackgroundWorkIsActive(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	newRoot := t.TempDir()
 	gw := NewGateway(GatewayConfig{WorkspaceRoot: newRoot}, nil, logger)
 	msg := InboundMessage{Platform: PlatformFeishu, ChatType: ChatDM, ChatID: "chat", UserID: "user"}
@@ -508,7 +518,7 @@ func TestGatewayDefersProfileMismatchWhileBackgroundWorkIsActive(t *testing.T) {
 }
 
 func TestGatewaySearchAllSearchesIndexedProjects(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	projectRoot := t.TempDir()
 	if err := os.WriteFile(filepath.Join(projectRoot, "needle.txt"), []byte("alpha\nunique-cross-project-needle\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -572,8 +582,7 @@ func TestSearchBotProjectsFallbackHonorsContextCancel(t *testing.T) {
 }
 
 func TestGatewayDefaultQueueSteersActiveTurn(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(GatewayConfig{Allowlist: AllowlistConfig{AllowAll: true}}, nil, logger)
+	gw := newTestGateway(GatewayConfig{Allowlist: AllowlistConfig{AllowAll: true}}, nil)
 	adapter := &fakeReactionAdapter{fakeAdapter: newFakeAdapter(PlatformFeishu, "fake-feishu")}
 	msg := InboundMessage{
 		Platform:     PlatformFeishu,
@@ -609,8 +618,7 @@ func TestGatewayDefaultQueueSteersActiveTurn(t *testing.T) {
 }
 
 func TestGatewayRejectedSteerFallsBackToFollowupQueue(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(GatewayConfig{Allowlist: AllowlistConfig{AllowAll: true}}, nil, logger)
+	gw := newTestGateway(GatewayConfig{Allowlist: AllowlistConfig{AllowAll: true}}, nil)
 	adapter := &fakeReactionAdapter{fakeAdapter: newFakeAdapter(PlatformFeishu, "fake-feishu")}
 	msg := InboundMessage{
 		Platform:     PlatformFeishu,
@@ -648,7 +656,7 @@ func TestGatewayDefaultQueueSteersMediaOnlyActiveTurn(t *testing.T) {
 	}))
 	defer imageServer.Close()
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	gw := NewGateway(GatewayConfig{
 		Allowlist:     AllowlistConfig{AllowAll: true},
 		WorkspaceRoot: t.TempDir(),
@@ -679,8 +687,7 @@ func TestGatewayDefaultQueueSteersMediaOnlyActiveTurn(t *testing.T) {
 }
 
 func TestGatewayQueueFollowupKeepsMessagesForLaterTurns(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(GatewayConfig{Allowlist: AllowlistConfig{AllowAll: true}}, nil, logger)
+	gw := newTestGateway(GatewayConfig{Allowlist: AllowlistConfig{AllowAll: true}}, nil)
 	adapter := newFakeAdapter(PlatformWeixin, "fake-weixin")
 	msg := InboundMessage{
 		Platform:     PlatformWeixin,
@@ -720,8 +727,7 @@ func TestGatewayQueueFollowupKeepsMessagesForLaterTurns(t *testing.T) {
 }
 
 func TestGatewayQueueInterruptCancelsAndKeepsNewestMessage(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(GatewayConfig{Allowlist: AllowlistConfig{AllowAll: true}}, nil, logger)
+	gw := newTestGateway(GatewayConfig{Allowlist: AllowlistConfig{AllowAll: true}}, nil)
 	adapter := newFakeAdapter(PlatformQQ, "fake-qq")
 	msg := InboundMessage{
 		Platform:     PlatformQQ,
@@ -762,7 +768,7 @@ func TestGatewayQueueInterruptCancelsAndKeepsNewestMessage(t *testing.T) {
 }
 
 func TestGatewayIgnoresOutboundEchoMessageID(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	gw := NewGateway(GatewayConfig{
 		IgnoreSelfMessages: true,
 		Allowlist:          AllowlistConfig{AllowAll: true},
@@ -791,7 +797,7 @@ func TestGatewayIgnoresOutboundEchoMessageID(t *testing.T) {
 }
 
 func TestGatewayIgnoresConfiguredSelfUserID(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	gw := NewGateway(GatewayConfig{
 		IgnoreSelfMessages: true,
 		SelfUserIDs:        map[Platform][]string{PlatformWeixin: []string{"bot-user"}},
@@ -816,7 +822,7 @@ func TestGatewayIgnoresConfiguredSelfUserID(t *testing.T) {
 }
 
 func TestGatewayAdapterHealthTracksSend(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	adapter := newFakeAdapter(PlatformFeishu, "fake-feishu")
 	gw := NewGatewayWithAdapterBindings(GatewayConfig{
 		Enabled:   map[Platform]bool{PlatformFeishu: true},
@@ -841,7 +847,7 @@ func TestGatewayAdapterHealthTracksSend(t *testing.T) {
 }
 
 func TestGatewayControlServerStatusAndSend(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	adapter := newFakeAdapter(PlatformFeishu, "fake-feishu")
 	gw := NewGatewayWithAdapterBindings(GatewayConfig{
 		Enabled:        map[Platform]bool{PlatformFeishu: true},
@@ -964,8 +970,7 @@ func TestControlSendReportsAndTracksPartialDelivery(t *testing.T) {
 }
 
 func TestGatewayAddsPendingReactionWhenAdapterSupportsIt(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(GatewayConfig{}, nil, logger)
+	gw := newTestGateway(GatewayConfig{}, nil)
 	fa := &fakeReactionAdapter{fakeAdapter: newFakeAdapter(PlatformFeishu, "fake-feishu")}
 
 	gw.addPendingReaction(context.Background(), PlatformFeishu, fa, InboundMessage{MessageID: "om_123"})
@@ -976,8 +981,7 @@ func TestGatewayAddsPendingReactionWhenAdapterSupportsIt(t *testing.T) {
 }
 
 func TestGatewayStoresQueuedReactionCleanupBeforeControllerExists(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(GatewayConfig{}, nil, logger)
+	gw := newTestGateway(GatewayConfig{}, nil)
 	fa := &fakeReactionAdapter{fakeAdapter: newFakeAdapter(PlatformFeishu, "fake-feishu")}
 	first := InboundMessage{
 		Platform:     PlatformFeishu,

@@ -2,8 +2,6 @@ package bot
 
 import (
 	"context"
-	"io"
-	"log/slog"
 	"strings"
 	"testing"
 )
@@ -18,8 +16,7 @@ func TestGatewayAllowlistCheck(t *testing.T) {
 		},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(cfg, nil, logger)
+	gw := newTestGateway(cfg, nil)
 
 	if !gw.checkAllowlist(PlatformQQ, InboundMessage{Platform: PlatformQQ, ChatType: ChatDM, UserID: "allowed_user_1"}) {
 		t.Error("allowed user should pass")
@@ -75,8 +72,7 @@ func TestGatewayRoleListsGrantAllowlistAdmission(t *testing.T) {
 		},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(cfg, nil, logger)
+	gw := newTestGateway(cfg, nil)
 
 	if !gw.checkAllowlist(PlatformFeishu, InboundMessage{Platform: PlatformFeishu, ChatType: ChatDM, UserID: "admin_user"}) {
 		t.Error("admin role should grant base bot admission")
@@ -99,8 +95,7 @@ func TestGatewayApproverRoleDoesNotGrantAdminCommands(t *testing.T) {
 		},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(cfg, nil, logger)
+	gw := newTestGateway(cfg, nil)
 	msg := InboundMessage{Platform: PlatformFeishu, ChatType: ChatDM, UserID: "approver_user"}
 
 	if !gw.checkCommandRole(PlatformFeishu, msg, "approver") {
@@ -124,8 +119,7 @@ func TestGatewayAllowlistDoesNotApplyGroupsToDirectMessages(t *testing.T) {
 		},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(cfg, nil, logger)
+	gw := newTestGateway(cfg, nil)
 
 	if !gw.checkAllowlist(PlatformQQ, InboundMessage{Platform: PlatformQQ, ChatType: ChatDirect, ChatID: "guild-dm", UserID: "allowed_user"}) {
 		t.Error("direct message should not be rejected by group allowlist")
@@ -148,8 +142,7 @@ func TestGatewayGroupAllowlistStillNarrowsRoleAdmission(t *testing.T) {
 		},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(cfg, nil, logger)
+	gw := newTestGateway(cfg, nil)
 
 	if !gw.checkAllowlist(PlatformFeishu, InboundMessage{Platform: PlatformFeishu, ChatType: ChatDM, ChatID: "direct", UserID: "admin_user"}) {
 		t.Error("admin role admission should still allow direct messages")
@@ -171,8 +164,7 @@ func TestGatewayAllowlistGatesOnOperatorNotCardRequester(t *testing.T) {
 			},
 		},
 	}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(cfg, nil, logger)
+	gw := newTestGateway(cfg, nil)
 
 	stranger := InboundMessage{Platform: PlatformFeishu, ChatType: ChatGroup, ChatID: "chat", UserID: "requester", OperatorID: "stranger"}
 	if gw.checkAllowlist(PlatformFeishu, stranger) {
@@ -189,8 +181,7 @@ func TestGatewayAllowlistDisabledRejectsByDefault(t *testing.T) {
 	cfg := GatewayConfig{
 		Allowlist: AllowlistConfig{Enabled: false},
 	}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(cfg, nil, logger)
+	gw := newTestGateway(cfg, nil)
 
 	if gw.checkAllowlist(PlatformQQ, InboundMessage{Platform: PlatformQQ, ChatType: ChatDM, UserID: "any_user"}) {
 		t.Error("disabled allowlist should reject unless allow_all is explicit")
@@ -201,8 +192,7 @@ func TestGatewayAllowAll(t *testing.T) {
 	cfg := GatewayConfig{
 		Allowlist: AllowlistConfig{AllowAll: true},
 	}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(cfg, nil, logger)
+	gw := newTestGateway(cfg, nil)
 
 	if !gw.checkAllowlist(PlatformQQ, InboundMessage{Platform: PlatformQQ, ChatType: ChatDM, UserID: "any_user"}) {
 		t.Error("allow_all should allow everyone")
@@ -210,7 +200,7 @@ func TestGatewayAllowAll(t *testing.T) {
 }
 
 func TestGatewayAdminRoleRequiredForProjectIndexCommands(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	gw := NewGateway(GatewayConfig{
 		Allowlist: AllowlistConfig{
 			Enabled: true,
@@ -238,7 +228,7 @@ func TestGatewayAdminRoleRequiredForProjectIndexCommands(t *testing.T) {
 
 func TestGatewayUnknownDMGetsPairingCode(t *testing.T) {
 	t.Setenv("REASONIX_HOME", t.TempDir())
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	gw := NewGateway(GatewayConfig{
 		PairingEnabled: true,
 		Allowlist:      AllowlistConfig{Enabled: true, Users: map[Platform][]string{PlatformFeishu: nil}},
@@ -269,7 +259,7 @@ func TestGatewayUnknownDMGetsPairingCode(t *testing.T) {
 }
 
 func TestGatewayAdminRoleRequiredForYoloWhenConfigured(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	gw := NewGateway(GatewayConfig{
 		Allowlist: AllowlistConfig{
 			Enabled: true,

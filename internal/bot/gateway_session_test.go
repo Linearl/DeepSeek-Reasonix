@@ -3,8 +3,6 @@ package bot
 import (
 	"context"
 	"errors"
-	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,7 +17,7 @@ import (
 )
 
 func TestGatewaySessionOptionsUseConnectionToolApprovalOverride(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	gw := NewGateway(GatewayConfig{
 		Model:            "default-model",
 		ToolApprovalMode: "auto",
@@ -46,7 +44,7 @@ func TestGatewaySessionOptionsUseConnectionToolApprovalOverride(t *testing.T) {
 }
 
 func TestGatewayNewSessionRemembersRotatedSessionPath(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	var remembered string
 	gw := NewGateway(GatewayConfig{
 		OnSessionReady: func(msg InboundMessage, sessionID string) error {
@@ -98,7 +96,7 @@ func TestGatewayNewSessionRemembersRotatedSessionPath(t *testing.T) {
 }
 
 func TestGatewayRecoveryRebindsLeaseAndRemembersSessionPath(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	dir := schemaOneTempDir(t)
 	originalPath := filepath.Join(dir, "session.jsonl")
 
@@ -205,7 +203,7 @@ func TestGatewayRecoveryRebindsLeaseAndRemembersSessionPath(t *testing.T) {
 }
 
 func TestGatewayRecoveryLeaseFailureKeepsOriginalGeneration(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	dir := t.TempDir()
 	originalPath := filepath.Join(dir, "original.jsonl")
 	recoveryPath := filepath.Join(dir, "recovery.jsonl")
@@ -255,7 +253,7 @@ func TestGatewayRecoveryLeaseFailureKeepsOriginalGeneration(t *testing.T) {
 }
 
 func TestGatewayLateRecoveryCannotReplaceCurrentSessionMapping(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	dir := t.TempDir()
 	oldPath := filepath.Join(dir, "old.jsonl")
 	oldRecoveryPath := filepath.Join(dir, "old-recovery.jsonl")
@@ -301,7 +299,7 @@ func TestGatewayLateRecoveryCannotReplaceCurrentSessionMapping(t *testing.T) {
 }
 
 func TestGatewayLateRecoveryAfterRetirementDoesNotReacquireLease(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	dir := t.TempDir()
 	originalPath := filepath.Join(dir, "original.jsonl")
 	recoveryPath := filepath.Join(dir, "recovery.jsonl")
@@ -340,7 +338,7 @@ func TestGatewayLateRecoveryAfterRetirementDoesNotReacquireLease(t *testing.T) {
 }
 
 func TestGatewayNewSessionLeaseFailureRetiresSession(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	readyCalls := 0
 	gw := NewGateway(GatewayConfig{
 		OnSessionReady: func(InboundMessage, string) error {
@@ -403,8 +401,7 @@ func TestGatewayNewSessionLeaseFailureRetiresSession(t *testing.T) {
 }
 
 func TestGatewayCloseSessionStateReleasesSessionLease(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	gw := NewGateway(GatewayConfig{}, nil, logger)
+	gw := newTestGateway(GatewayConfig{}, nil)
 	path := filepath.Join(t.TempDir(), "session.jsonl")
 	leases := control.NewSessionLeaseKeeper()
 	if err := leases.Rebind(path); err != nil {
@@ -422,7 +419,7 @@ func TestGatewayCloseSessionStateReleasesSessionLease(t *testing.T) {
 }
 
 func TestGatewaySessionOptionsUseChannelOverride(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	gw := NewGateway(GatewayConfig{
 		Model:         "global-model",
 		WorkspaceRoot: "/global",
@@ -458,7 +455,7 @@ func TestGatewaySessionOptionsUseChannelOverride(t *testing.T) {
 }
 
 func TestGatewaySessionOptionsPreferConnectionOverride(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	gw := NewGateway(GatewayConfig{
 		Model:         "global-model",
 		WorkspaceRoot: "/global",
@@ -480,7 +477,7 @@ func TestGatewaySessionOptionsPreferConnectionOverride(t *testing.T) {
 }
 
 func TestGatewaySessionOptionsPreferConnectionSessionMappingWorkspace(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	gw := NewGateway(GatewayConfig{
 		Model:         "global-model",
 		WorkspaceRoot: "/global",
@@ -519,7 +516,7 @@ func TestGatewaySessionOptionsPreferConnectionSessionMappingWorkspace(t *testing
 }
 
 func TestGatewaySessionOptionsAllowSessionMappingGlobalWorkspace(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	gw := NewGateway(GatewayConfig{
 		WorkspaceRoot: "/global-default",
 		ConnectionChannels: map[string]ChannelConfig{
@@ -577,7 +574,7 @@ func TestSessionStateMatchesRuntimeRejectsAttachedSessionPathMismatch(t *testing
 }
 
 func TestGatewaySessionOptionsPreferRemoteRouteOverride(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := newTestLogger()
 	gw := NewGateway(GatewayConfig{
 		Model:            "global-model",
 		WorkspaceRoot:    "/global",
@@ -629,7 +626,7 @@ func TestSessionProfileConsumesPersistedMapping(t *testing.T) {
 				}}},
 			},
 		},
-		logger:           slog.New(slog.NewTextHandler(io.Discard, nil)),
+		logger:           newTestLogger(),
 		sessionOverrides: map[string]sessionRuntimeOverride{},
 	}
 	msg := InboundMessage{ConnectionID: "conn-1", ChatID: "chat-42", ChatType: ChatDM}
@@ -677,7 +674,7 @@ func TestSessionProfileFallsBackToStableChatPath(t *testing.T) {
 				"conn-1": {WorkspaceRoot: dir},
 			},
 		},
-		logger:           slog.New(slog.NewTextHandler(io.Discard, nil)),
+		logger:           newTestLogger(),
 		sessionOverrides: map[string]sessionRuntimeOverride{},
 	}
 	dm := InboundMessage{Platform: PlatformFeishu, ConnectionID: "conn-1", ChatID: "oc_abc", ChatType: ChatDM}
