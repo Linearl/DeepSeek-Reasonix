@@ -13,20 +13,14 @@ import (
 func TestSaveForRootPreservesShadowedProjectProvider(t *testing.T) {
 	isolateUserConfigHome(t)
 	root := t.TempDir()
-	userPath := UserConfigPath()
-	if err := os.MkdirAll(filepath.Dir(userPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(userPath, []byte(`
+	writeTestUserConfig(t, `
 [[providers]]
 name = "shared"
 kind = "openai"
 base_url = "https://global.example/v1"
 model = "global-model"
 api_key_env = "GLOBAL_SHARED_KEY"
-`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+`)
 	projectPath := filepath.Join(root, "reasonix.toml")
 	if err := os.WriteFile(projectPath, []byte(`
 [[providers]]
@@ -62,11 +56,7 @@ api_key_env = "PROJECT_SHARED_KEY"
 func TestSaveForRootDoesNotWriteUserProvidersIntoProjectConfig(t *testing.T) {
 	isolateUserConfigHome(t)
 	root := t.TempDir()
-	userPath := UserConfigPath()
-	if err := os.MkdirAll(filepath.Dir(userPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(userPath, []byte(`
+	writeTestUserConfig(t, `
 config_version = 2
 
 [[providers]]
@@ -75,9 +65,7 @@ kind = "openai"
 base_url = "https://global.example/v1"
 model = "global-model"
 api_key_env = "GLOBAL_KEY"
-`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+`)
 	projectPath := filepath.Join(root, "reasonix.toml")
 	if err := os.WriteFile(projectPath, []byte(`
 config_version = 2
@@ -758,13 +746,7 @@ func TestSaveToExistingProjectRemovesOnlyIneffectiveWindowsBashEnforce(t *testin
 func TestSaveForRootDoesNotWriteUserAgentSettingsIntoProjectConfig(t *testing.T) {
 	isolateUserConfigHome(t)
 	root := t.TempDir()
-	userPath := UserConfigPath()
-	if err := os.MkdirAll(filepath.Dir(userPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(userPath, []byte("[agent]\ntemperature = 0.42\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeTestUserConfig(t, "[agent]\ntemperature = 0.42\n")
 	projectPath := filepath.Join(root, "reasonix.toml")
 	if err := os.WriteFile(projectPath, []byte("[permissions]\nallow = [\"Bash(go test:*)\"]\n"), 0o644); err != nil {
 		t.Fatal(err)

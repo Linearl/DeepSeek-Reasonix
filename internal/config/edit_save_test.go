@@ -12,6 +12,21 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
+// writeTestUserConfig writes the given TOML content to the isolated user
+// config path, creating parent directories as needed.  Callers must first
+// invoke isolateUserConfigHome(t).  Returns the user config path.
+func writeTestUserConfig(t *testing.T, content string) string {
+	t.Helper()
+	userPath := UserConfigPath()
+	if err := os.MkdirAll(filepath.Dir(userPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(userPath, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return userPath
+}
+
 // TestSaveToRoundTrips stages several mutations, persists atomically, and
 // re-decodes the file to confirm the changes survived a write/read cycle.
 func TestSaveToRoundTrips(t *testing.T) {
@@ -171,11 +186,7 @@ func TestSaveToScopesUserAndProjectFiles(t *testing.T) {
 func TestLoadForRootKeepsOfficialProviderAliasesDistinct(t *testing.T) {
 	isolateUserConfigHome(t)
 	root := t.TempDir()
-	userPath := UserConfigPath()
-	if err := os.MkdirAll(filepath.Dir(userPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(userPath, []byte(`
+	writeTestUserConfig(t, `
 config_version = 2
 default_model = "deepseek/deepseek-v4-flash"
 
@@ -189,9 +200,7 @@ base_url = "https://api.deepseek.com"
 models = ["deepseek-v4-flash", "deepseek-v4-pro"]
 default = "deepseek-v4-flash"
 api_key_env = "USER_DEEPSEEK_KEY"
-`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+`)
 	if err := os.WriteFile(filepath.Join(root, "reasonix.toml"), []byte(`
 [[providers]]
 name = "deepseek-flash"
@@ -227,20 +236,14 @@ effort = "max"
 func TestLoadForRootKeepsUserProviderOverSameNamedProjectProvider(t *testing.T) {
 	isolateUserConfigHome(t)
 	root := t.TempDir()
-	userPath := UserConfigPath()
-	if err := os.MkdirAll(filepath.Dir(userPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(userPath, []byte(`
+	writeTestUserConfig(t, `
 [[providers]]
 name = "shared"
 kind = "openai"
 base_url = "https://global.example/v1"
 model = "global-model"
 api_key_env = "GLOBAL_SHARED_KEY"
-`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+`)
 	if err := os.WriteFile(filepath.Join(root, "reasonix.toml"), []byte(`
 [[providers]]
 name = "shared"
@@ -278,11 +281,7 @@ api_key_env = "PROJECT_ONLY_KEY"
 func TestMigrateDeprecatedAgentStepLimitsForRootRunsOnce(t *testing.T) {
 	isolateUserConfigHome(t)
 	root := t.TempDir()
-	userPath := UserConfigPath()
-	if err := os.MkdirAll(filepath.Dir(userPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(userPath, []byte(`
+	userPath := writeTestUserConfig(t, `
 [agent]
 max_steps = 17
 planner_max_steps = 9
@@ -290,9 +289,7 @@ temperature = 0.4
 
 [bot]
 max_steps = 21
-`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+`)
 	if err := os.WriteFile(filepath.Join(root, "reasonix.toml"), []byte(`
 default_model = "deepseek-pro"
 
@@ -360,16 +357,10 @@ temperature = 0.8
 func TestMigrateLegacyRedactToolOutputForRoot(t *testing.T) {
 	isolateUserConfigHome(t)
 	root := t.TempDir()
-	userPath := UserConfigPath()
-	if err := os.MkdirAll(filepath.Dir(userPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(userPath, []byte(`[secrets]
+	userPath := writeTestUserConfig(t, `[secrets]
 redact_tool_output = true
 filter_subprocess_env = true
-`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+`)
 	projectPath := filepath.Join(root, "reasonix.toml")
 	if err := os.WriteFile(projectPath, []byte(`[secrets]
 redact_tool_output = false
@@ -421,16 +412,10 @@ protect_sensitive_files = true
 func TestMigrateLegacyMemoryCompilerForRoot(t *testing.T) {
 	isolateUserConfigHome(t)
 	root := t.TempDir()
-	userPath := UserConfigPath()
-	if err := os.MkdirAll(filepath.Dir(userPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(userPath, []byte(`[agent]
+	userPath := writeTestUserConfig(t, `[agent]
 memory_compiler = { enabled = true, verbosity = "compact" }
 temperature = 0.4
-`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+`)
 	projectPath := filepath.Join(root, "reasonix.toml")
 	if err := os.WriteFile(projectPath, []byte(`[agent]
 memory_compiler = { enabled = false }
