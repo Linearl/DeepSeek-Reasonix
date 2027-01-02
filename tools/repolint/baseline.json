@@ -12,7 +12,7 @@
     "marker": 0,
     "narrative": 188,
     "struct-state": 227,
-    "test-file-size": 24984
+    "test-file-size": 21003
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -5122,8 +5122,7 @@
       "essay": 7
     },
     "internal/control/controller_test.go": {
-      "essay": 2,
-      "test-file-size": 3981
+      "essay": 1
     },
     "internal/control/decision_patterns_compact_tl2136_test.go": {
       "essay": 7
@@ -7285,6 +7284,9 @@
     },
     "workers/crash-report/src/index.ts": {
       "file-size": 892
+    },
+    "internal/control/controller_snapshot_recovery_test.go": {
+      "essay": 1
     }
   }
 }
