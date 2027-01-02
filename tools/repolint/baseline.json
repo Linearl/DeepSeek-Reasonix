@@ -12,7 +12,7 @@
     "marker": 0,
     "narrative": 188,
     "struct-state": 227,
-    "test-file-size": 25044
+    "test-file-size": 20669
   },
   "files": {
     "benchmarks/experience/collect.go": {
@@ -1988,8 +1988,7 @@
       "function-size": 71
     },
     "desktop/settings_app_test.go": {
-      "essay": 1,
-      "test-file-size": 1173
+      "essay": 1
     },
     "desktop/settings_flight.go": {
       "essay": 9,
@@ -2089,8 +2088,7 @@
       "essay": 2
     },
     "desktop/tabs_topic_test.go": {
-      "essay": 3,
-      "test-file-size": 2773
+      "essay": 3
     },
     "desktop/takeover_decision_test.go": {
       "narrative": 1
@@ -2363,8 +2361,7 @@
       "essay": 6
     },
     "desktop/updater_test.go": {
-      "essay": 1,
-      "test-file-size": 76
+      "essay": 1
     },
     "desktop/version_switch.go": {
       "essay": 24
@@ -2389,9 +2386,6 @@
     },
     "desktop/workspace.go": {
       "essay": 3
-    },
-    "desktop/workspace_test.go": {
-      "test-file-size": 353
     },
     "desktop/worktree_merge_admission_test.go": {
       "essay": 1

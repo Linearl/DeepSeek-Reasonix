@@ -223,6 +223,9 @@ nodes:
     label: Go contract tests (desktop package)
     codeSeeds:
       - file: desktop/settings_app_test.go
+      - file: desktop/settings_app_provider_test.go
+      - file: desktop/settings_app_deepseek_test.go
+      - file: desktop/settings_app_prefs_test.go
       - file: desktop/final_readiness_sidebar_idle_907_test.go
   - id: boundary.desktop-local-tabs
     kind: boundary
