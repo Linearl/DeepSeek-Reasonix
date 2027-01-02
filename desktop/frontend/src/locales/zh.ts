@@ -5710,6 +5710,8 @@ export const zh: Record<DictKey, string> = {
   "notice.hostProtocolHint": "host 协议消息，点击展开/收起",
   "notice.decisionReceiptTitle": "已记录决策",
   "notice.decisionReceiptTool": "工具审批",
+  "notice.askQuestion": "问题",
+  "notice.askAnswer": "回答",
   "notice.decisionReceiptAsk": "已回答问题",
   "notice.decisionReceiptAskUnanswered": "未答问题",
   "notice.decisionReceiptPlan": "计划决策",

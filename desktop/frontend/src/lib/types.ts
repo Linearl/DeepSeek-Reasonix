@@ -485,6 +485,19 @@ export interface QuestionAnswer {
   selected: string[];
 }
 
+// WireAskRecord is one durable ask transcript row (tl2498): kind "question"
+// (the prompt) or "answer" (the final decision), correlated with its pair by
+// askId so a reloaded transcript can rebuild the ask card. questions is echoed
+// on both rows so each stands alone for search and generic renderers.
+export interface WireAskRecord {
+  askId: string;
+  kind: "question" | "answer";
+  questions?: WireAskQuestion[];
+  answers?: QuestionAnswer[];
+  outcome?: string;
+  createdAt?: number;
+}
+
 export interface MemoryCitation {
   id?: string;
   source: string;
@@ -1150,6 +1163,8 @@ export interface HistoryMessage {
   foldInstalled?: boolean;
   lastSuccessAt?: number;
   decisionReceipt?: WireDecisionReceipt;
+  /** tl2498: durable ask question/answer row (kind question|answer, askId pairs the rows). */
+  askRecord?: WireAskRecord;
   readiness?: WireFinalReadiness;
   protocolRecovery?: { id: string };
   diagnostic?: { kind: string; status?: number; traceId?: string; providerId?: string; providerDisplayName?: string; protocol?: string; requestPath?: string };

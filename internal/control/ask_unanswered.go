@@ -42,6 +42,7 @@ func (c *Controller) recordUnansweredAsk(id, turnID string, questions []event.As
 	subject := clipUTF8(pendingCardSummaryForAsk(questions), 240)
 	c.addAskDecisionReceipt(id, subject, askUnansweredOutcome)
 	c.recordPromptFinalDecision(id, turnID, PromptAsk, askUnansweredOutcome, false, nil)
+	c.recordAskTranscriptRows(id, questions, askUnansweredOutcome, nil)
 	causeText := "cancelled"
 	if cause != nil {
 		causeText = cause.Error()

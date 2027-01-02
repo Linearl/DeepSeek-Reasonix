@@ -185,6 +185,10 @@ func (a *askLifecycle) claimPanel(ctx context.Context, expiry string) ([]event.A
 			outcome = "timeout_stopped"
 		}
 		c.recordPromptFinalDecision(a.id, a.turnID, PromptAsk, outcome, false, nil)
+		// tl2498: a policy decision leaves the durable ask rows too — the
+		// question row plus a final answer row carrying the outcome, so a
+		// reloaded transcript shows how the ask ended even with no human pick.
+		c.recordAskTranscriptRows(a.id, a.questions, outcome, nil)
 	}
 	if expiry != "" || err != nil {
 		c.cancelOwnedPromptLocked(a.id)

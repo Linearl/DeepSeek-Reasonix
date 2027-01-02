@@ -29,6 +29,10 @@ type historyMessage struct {
 	ToolCalls        []historyToolCall                `json:"toolCalls,omitempty"`
 	ToolCallID       string                           `json:"toolCallId,omitempty"`
 	ToolName         string                           `json:"toolName,omitempty"`
+	// AskRecord (tl2498) carries one durable ask question/answer row on a
+	// notice row. Additive wire field: readers that ignore it still see the
+	// row's content text, and unknown fields never break a JSON reader.
+	AskRecord *provider.AskRecord `json:"askRecord,omitempty"`
 }
 
 func historyMessages(msgs []provider.Message) []historyMessage {
@@ -46,6 +50,15 @@ func historyMessages(msgs []provider.Message) []historyMessage {
 				}
 				continue
 			}
+		}
+		// tl2498: ask rows surface as notice rows (GC's ask rendering reads the
+		// tool rows named "ask" and never sees these); stale delta cursors on
+		// the shared rendered list reset to full (tl2649 semantics).
+		if m.LocalOnly && len(m.AskRecords) > 0 {
+			for _, rec := range m.AskRecords {
+				out = append(out, askHistoryRow(rec, m.CreatedAt))
+			}
+			continue
 		}
 		hm := historyMessage{Role: string(m.Role), Content: historyMessageContent(m), CreatedAt: m.CreatedAt}
 		if m.Role == provider.RoleAssistant {
@@ -66,6 +79,22 @@ func historyMessages(msgs []provider.Message) []historyMessage {
 			hm.ToolName = m.Name
 		}
 		out = append(out, hm)
+		for _, rec := range m.AskRecords {
+			if rec == nil {
+				continue
+			}
+			out = append(out, askHistoryRow(rec, m.CreatedAt))
+		}
 	}
 	return out
+}
+
+// askHistoryRow renders one ask transcript record (tl2498) as its notice row.
+func askHistoryRow(rec *provider.AskRecord, createdAt int64) historyMessage {
+	return historyMessage{
+		Role:      "notice",
+		Content:   provider.AskRecordText(rec),
+		AskRecord: rec,
+		CreatedAt: createdAt,
+	}
 }

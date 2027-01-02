@@ -560,6 +560,9 @@ export function quietTranscriptNoticeKey(text: string, code?: string, detail?: s
 // the transcript record store's unrelated paging and cache responsibilities.
 export function historyNoticeItems(m: HistoryMessage, id: string): Item[] {
   if (m.code === "incomplete_read") return [readPauseItem(m.readPause, id)];
+  // tl2498: ask question/answer rows carry their structured payload; the
+  // question and final answer each rebuild their own row, paired by askId.
+  if (m.askRecord) return [{ kind: "notice", id, level: "info", text: m.content, code: m.code, askRecord: m.askRecord, ...(m.createdAt ? { createdAt: m.createdAt } : {}) }];
   if (m.content.trim() === "" && !m.decisionReceipt) return [];
   if (quietTranscriptNoticeKey(m.content, m.code, m.detail?.trim())) return [];
   const text = localizedNoticeText(m.content, m.code, m.detail?.trim());
