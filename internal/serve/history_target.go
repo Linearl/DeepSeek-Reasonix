@@ -23,18 +23,7 @@ func (s *Server) handleExplicitHistory(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	if r.URL.Query().Has("since") {
-		writeHistoryDelta(w, r, msgs)
-		return
-	}
-	items, marshalErr := marshalHistoryItems(msgs)
-	if marshalErr != nil {
-		writeJSONCached(w, r, msgs)
-		return
-	}
-	chainHex := historyChain(items)
-	w.Header().Set(historyCursorHeader, historyCursorValue(len(msgs), chainHex))
-	writeBytesCached(w, r, historyArrayBody(items))
+	writeHistoryPayload(w, r, msgs)
 }
 
 // explicitSessionHistory resolves an explicit ?session= selector to that

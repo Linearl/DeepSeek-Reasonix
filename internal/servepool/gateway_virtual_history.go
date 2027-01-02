@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"reasonix/internal/serve"
 	"reasonix/internal/store"
 )
 
@@ -85,7 +86,15 @@ func (g *Gateway) serveVirtualHistory(w http.ResponseWriter, r *http.Request, id
 		writeJSONStatus(w, http.StatusNotFound, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, payload)
+	// tl2659: the virtual scope reuses the project /history contract instead
+	// of always writing the raw full array — old clients (no ?since=) still
+	// get the plain array and now also the X-History-Cursor header; a client
+	// that saved that cursor (GC sends since=<count>&prefix=<digest> via
+	// ReasonixApi.projectHistory) gets the delta envelope, and any digest
+	// mismatch resets to the full list. A payload shape other than the
+	// rendered []historyMessage (custom History hook) stays a plain full-body
+	// passthrough, decided inside serve.
+	serve.WriteHistoryResponse(w, r, payload)
 }
 
 // ambiguousSessionBody is the shared 409 payload for a bare name that hits

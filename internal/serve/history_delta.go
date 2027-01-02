@@ -223,3 +223,27 @@ func writeHistoryDelta(w http.ResponseWriter, r *http.Request, msgs []historyMes
 	w.Header().Set(historyCursorHeader, cursor)
 	writeJSONCached(w, r, env)
 }
+
+// writeHistoryPayload answers a /history-shaped request over an
+// already-rendered history with the endpoint's full contract: ?since=&prefix=
+// earns the delta envelope (writeHistoryDelta), anything else the plain
+// array body plus the cursor header — the unchanged old-client path that
+// also establishes the cursor for delta-capable clients. One body of code
+// keeps every serving path (foreground history, explicit-target history, and
+// the gateway virtual scope via WriteHistoryResponse, tl2659) on the same
+// cursor, per-item encoding and prefix verification, so a contract change can
+// never land on one path and miss the others.
+func writeHistoryPayload(w http.ResponseWriter, r *http.Request, msgs []historyMessage) {
+	if r.URL.Query().Has("since") {
+		writeHistoryDelta(w, r, msgs)
+		return
+	}
+	items, err := marshalHistoryItems(msgs)
+	if err != nil {
+		writeJSONCached(w, r, msgs)
+		return
+	}
+	chainHex := historyChain(items)
+	w.Header().Set(historyCursorHeader, historyCursorValue(len(msgs), chainHex))
+	writeBytesCached(w, r, historyArrayBody(items))
+}

@@ -1127,18 +1127,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	msgs := s.historyView(r)
-	if r.URL.Query().Has("since") {
-		writeHistoryDelta(w, r, msgs)
-		return
-	}
-	items, err := marshalHistoryItems(msgs)
-	if err != nil {
-		writeJSONCached(w, r, msgs)
-		return
-	}
-	chainHex := historyChain(items)
-	w.Header().Set(historyCursorHeader, historyCursorValue(len(msgs), chainHex))
-	writeBytesCached(w, r, historyArrayBody(items))
+	writeHistoryPayload(w, r, msgs)
 }
 
 // historyView renders the FOREGROUND transcript the history endpoint answers
