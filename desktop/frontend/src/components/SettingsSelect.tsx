@@ -118,7 +118,10 @@ export function SettingsSelect({ value, onValueChange, children, options, search
     </button>
     <AnchoredPopover open={open && !disabled} anchorRef={triggerRef} onClose={() => setOpen(false)}
       className="settings-select-menu" placement={placement} offset={4}
-      style={{ width: triggerRef.current?.getBoundingClientRect().width }}>
+      // 反馈 20270102：menu 硬同步触发器宽度会把长选项（如 released 的「包N · 已出包」）
+      // 截成「包N ···」。min-width 保底不窄于触发器，max-content 放下最长选项，
+      // css 的 max-width: calc(100vw - 16px) 仍兜底超宽目录。
+      style={{ minWidth: triggerRef.current?.getBoundingClientRect().width, width: "max-content" }}>
       {searchPlaceholder && <div className="settings-select-menu__search"><input autoFocus value={query}
         role="combobox" aria-expanded="true" aria-controls={`${id}-list`} aria-activedescendant={activeID}
         aria-autocomplete="list" aria-label={searchPlaceholder} placeholder={searchPlaceholder}
