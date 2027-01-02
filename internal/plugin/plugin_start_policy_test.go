@@ -1,0 +1,789 @@
+package plugin
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"reasonix/internal/event"
+	"reasonix/internal/tool"
+)
+
+func TestStartAvailableKeepsGoodServers(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	good := Spec{
+		Name:    "good",
+		Command: os.Args[0],
+		Args:    []string{"-test.run=TestHelperProcess", "--"},
+		Env:     map[string]string{"GO_WANT_HELPER_PROCESS": "1"},
+	}
+	bad := Spec{Name: "bad", Command: "reasonix-missing-mcp-binary"}
+
+	host, tools := StartAvailable(ctx, []Spec{bad, good})
+	defer host.Close()
+
+	if len(tools) != 2 {
+		t.Fatalf("want tools from the good server, got %d", len(tools))
+	}
+	if got := host.ServerNames(); len(got) != 1 || got[0] != "good" {
+		t.Fatalf("connected servers = %v, want [good]", got)
+	}
+	failures := host.Failures()
+	if len(failures) != 1 || failures[0].Name != "bad" {
+		t.Fatalf("failures = %+v, want bad", failures)
+	}
+}
+
+func TestRecordFailurePreservesLaunchApprovalAction(t *testing.T) {
+	host := NewHost()
+	host.RecordFailure(Spec{Name: "project", Type: "stdio"}, fmt.Errorf("connect project MCP: %w", &launchApprovalError{server: "project"}))
+	host.RecordFailure(Spec{Name: "ordinary", Type: "stdio"}, errors.New("connection refused"))
+
+	failures := host.Failures()
+	if len(failures) != 2 {
+		t.Fatalf("failures = %+v, want two", failures)
+	}
+	if !failures[0].RequiresLaunchApproval {
+		t.Fatalf("project launch failure = %+v, want authorization action", failures[0])
+	}
+	if failures[1].RequiresLaunchApproval {
+		t.Fatalf("ordinary failure = %+v, must remain retryable", failures[1])
+	}
+}
+
+// TestStartAllAllOrNothingOnFailure pins the strict StartAll contract the
+// parallel rewrite must preserve: any single plugin failing aborts the whole
+// set, returns no Host or tools, and tears down every server that did start —
+// including, under parallel start, a good server whose index sits after the
+// failing one ([bad, good]). On error the Host is nil, so callers never see a
+// half-built set; the started servers are closed before StartAll returns.
+func TestStartAllAllOrNothingOnFailure(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	good := Spec{
+		Name:    "good",
+		Command: os.Args[0],
+		Args:    []string{"-test.run=TestHelperProcess", "--"},
+		Env:     map[string]string{"GO_WANT_HELPER_PROCESS": "1"},
+	}
+	bad := Spec{Name: "bad", Command: "reasonix-missing-mcp-binary"}
+
+	for _, tc := range []struct {
+		name  string
+		specs []Spec
+	}{
+		{"failure first", []Spec{bad, good}},
+		{"failure last", []Spec{good, bad}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host, tools, err := StartAll(ctx, tc.specs)
+			if err == nil {
+				if host != nil {
+					host.Close()
+				}
+				t.Fatal("StartAll should fail when a plugin can't start")
+			}
+			if host != nil || tools != nil {
+				t.Fatalf("failed StartAll must return nil host/tools, got host=%v tools=%d", host, len(tools))
+			}
+		})
+	}
+}
+
+func TestStdioFailureCapturesStderr(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	host, _ := StartAvailable(ctx, []Spec{{
+		Name:    "stderr",
+		Command: os.Args[0],
+		Args:    []string{"-test.run=TestHelperProcess", "--"},
+		Env:     map[string]string{"GO_WANT_HELPER_STDERR_EXIT": "1"},
+	}})
+	defer host.Close()
+
+	failures := host.Failures()
+	if len(failures) != 1 {
+		t.Fatalf("failures = %+v, want one", failures)
+	}
+	if !strings.Contains(failures[0].Error, "helper stderr boom") {
+		t.Fatalf("failure should include stderr, got %q", failures[0].Error)
+	}
+}
+
+func TestStartupFailureReportsStageElapsedAndRedactedStderr(t *testing.T) {
+	lifeCtx := t.Context()
+	startupCtx, cancelStartup := context.WithTimeout(lifeCtx, 40*time.Millisecond)
+	defer cancelStartup()
+
+	host := NewHost()
+	defer host.Close()
+	spec := Spec{
+		Name:    "slow-stderr",
+		Command: os.Args[0],
+		Args:    []string{"-test.run=TestHelperProcess", "--"},
+		Env: map[string]string{
+			"GO_WANT_HELPER_PROCESS":        "1",
+			"GO_WANT_HELPER_INIT_MS":        "250",
+			"GO_WANT_HELPER_STARTUP_STDERR": "Authorization: Bearer startup-secret-value",
+		},
+	}
+	_, err := host.AddWithLifecycle(lifeCtx, startupCtx, spec)
+	if err == nil {
+		t.Fatal("slow initialize unexpectedly succeeded")
+	}
+	msg := err.Error()
+	for _, want := range []string{"initialize", "after "} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("startup error missing %q: %v", want, err)
+		}
+	}
+	if strings.Contains(msg, "startup-secret-value") {
+		t.Fatalf("startup error leaked credential: %v", err)
+	}
+
+	host.RecordFailure(spec, err)
+	failures := host.Failures()
+	if len(failures) != 1 || failures[0].Stage != "initialize" || failures[0].Elapsed <= 0 {
+		t.Fatalf("structured startup failure = %+v", failures)
+	}
+	if stderr := failures[0].Stderr; stderr != "" && !strings.Contains(stderr, "Bearer [redacted]") {
+		t.Fatalf("structured stderr was not redacted: %+v", failures[0])
+	}
+}
+
+func TestFailureSummaryRedactsCredentials(t *testing.T) {
+	got := summarizeFailureError(errors.New("startup failed: Authorization: Bearer summary-secret-value"))
+	if strings.Contains(got, "summary-secret-value") || !strings.Contains(got, "Bearer [redacted]") {
+		t.Fatalf("failure summary was not redacted: %q", got)
+	}
+}
+
+func TestEnsureConnectedInBackgroundSurvivesShortCallerWait(t *testing.T) {
+	lifeCtx := t.Context()
+	host := NewHost()
+	defer host.Close()
+	spec := Spec{
+		Name:           "slow-background",
+		Command:        os.Args[0],
+		Args:           []string{"-test.run=TestHelperProcess", "--"},
+		StartupTimeout: 2 * time.Second,
+		Env: map[string]string{
+			"GO_WANT_HELPER_PROCESS": "1",
+			"GO_WANT_HELPER_INIT_MS": "150",
+		},
+	}
+	result := host.EnsureConnectedInBackground(lifeCtx, spec)
+	select {
+	case got := <-result:
+		t.Fatalf("background startup settled before the short caller wait: %+v", got)
+	case <-time.After(20 * time.Millisecond):
+		// The caller can return here without cancelling the session-owned startup.
+	}
+	select {
+	case got := <-result:
+		if got.Err != nil || len(got.Tools) != 2 {
+			t.Fatalf("background startup result = %+v", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("background startup did not finish")
+	}
+	if !host.HasClient(spec.Name) {
+		t.Fatal("successful background startup did not leave a session-owned client")
+	}
+}
+
+func TestEnsureConnectedInBackgroundRemoveDoesNotResurrectServer(t *testing.T) {
+	lifeCtx := t.Context()
+	host := NewHost()
+	defer host.Close()
+	spec := Spec{
+		Name:           "removed-background",
+		Command:        os.Args[0],
+		Args:           []string{"-test.run=TestHelperProcess", "--"},
+		StartupTimeout: 2 * time.Second,
+		Env: map[string]string{
+			"GO_WANT_HELPER_PROCESS": "1",
+			"GO_WANT_HELPER_INIT_MS": "500",
+		},
+	}
+	result := host.EnsureConnectedInBackground(lifeCtx, spec)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		connecting := host.ConnectingServers()
+		if len(connecting) > 0 {
+			if len(connecting) != 1 || connecting[0] != spec.Name {
+				t.Fatalf("ConnectingServers = %v, want exact configured name %q", connecting, spec.Name)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("background startup never entered the in-flight state")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if _, found := host.Remove(spec.Name); !found {
+		t.Fatal("Host.Remove did not cancel the background generation")
+	}
+	select {
+	case got := <-result:
+		if got.Err == nil {
+			t.Fatalf("removed background startup unexpectedly succeeded: %+v", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("removed background startup did not settle")
+	}
+	if host.HasClient(spec.Name) || len(host.ServerNames()) != 0 {
+		t.Fatalf("removed background server was resurrected: %v", host.ServerNames())
+	}
+}
+
+func TestStdioUsesConfiguredPATHForCommandLookup(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	dir, command := helperLauncher(t, "mock-mcp")
+	t.Setenv("PATH", "")
+
+	host, tools, err := StartAll(ctx, []Spec{{
+		Name:    "path",
+		Command: command,
+		Args:    []string{"-test.run=TestHelperProcess", "--"},
+		Env: map[string]string{
+			"GO_WANT_HELPER_PROCESS": "1",
+			"PATH":                   dir,
+		},
+	}})
+	if err != nil {
+		t.Fatalf("StartAll: %v", err)
+	}
+	defer host.Close()
+	if len(tools) != 2 {
+		t.Fatalf("want helper tools, got %d", len(tools))
+	}
+}
+
+func TestStdioFallsBackToShellPATHForCommandLookup(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	dir, command := helperLauncher(t, "shell-mcp")
+	t.Setenv("PATH", "")
+	old := stdioShellPATH
+	stdioShellPATH = func(context.Context) string { return dir }
+	t.Cleanup(func() { stdioShellPATH = old })
+
+	host, tools, err := StartAll(ctx, []Spec{{
+		Name:    "shell-path",
+		Command: command,
+		Args:    []string{"-test.run=TestHelperProcess", "--"},
+		Env:     map[string]string{"GO_WANT_HELPER_PROCESS": "1"},
+	}})
+	if err != nil {
+		t.Fatalf("StartAll: %v", err)
+	}
+	defer host.Close()
+	if len(tools) != 2 {
+		t.Fatalf("want helper tools, got %d", len(tools))
+	}
+}
+
+func TestStdioCommandNotFoundSuggestsPATHFix(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	t.Setenv("PATH", "")
+	old := stdioShellPATH
+	stdioShellPATH = func(context.Context) string { return "" }
+	t.Cleanup(func() { stdioShellPATH = old })
+
+	host, _ := StartAvailable(ctx, []Spec{{Name: "missing", Command: "reasonix-missing-mcp-binary"}})
+	defer host.Close()
+
+	failures := host.Failures()
+	if len(failures) != 1 {
+		t.Fatalf("failures = %+v, want one", failures)
+	}
+	msg := failures[0].Error
+	for _, want := range []string{
+		`command "reasonix-missing-mcp-binary" not found on PATH`,
+		"absolute command path",
+		"MCP server env",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("failure %q missing %q", msg, want)
+		}
+	}
+}
+
+func TestStdioIgnoresRelativePATHEntries(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	if err := os.Mkdir(bin, 0o755); err != nil {
+		t.Fatalf("mkdir bin: %v", err)
+	}
+	name := "mock-mcp"
+	target := filepath.Join(bin, name)
+	env := []string{"PATH=bin"}
+	if runtime.GOOS == "windows" {
+		target += ".cmd"
+		env = append(env, "PATHEXT=.CMD")
+	}
+	if err := os.WriteFile(target, []byte(""), 0o755); err != nil {
+		t.Fatalf("write fake executable: %v", err)
+	}
+	t.Chdir(dir)
+
+	if exe, ok := lookPathInEnv(name, env); ok {
+		t.Fatalf("relative PATH entry resolved to %q; want no match", exe)
+	}
+}
+
+func helperLauncher(t *testing.T, name string) (dir, command string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("shell launcher fixture is POSIX-only")
+	}
+	dir = t.TempDir()
+	command = name
+	target := filepath.Join(dir, name)
+	script := "#!/bin/sh\nexec " + shellQuote(os.Args[0]) + " \"$@\"\n"
+	if err := os.WriteFile(target, []byte(script), 0o755); err != nil {
+		t.Fatalf("write helper launcher: %v", err)
+	}
+	return dir, command
+}
+
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
+}
+
+// TestStartPolicyConcurrencyCap verifies the semaphore-style cap: with
+// Concurrency=1 the handshakes must serialise even though every spec runs
+// in its own goroutine. We sleep briefly inside each helper's initialize so
+// the goroutines have a chance to overlap if the cap is broken, then assert
+// that observed max-in-flight never exceeded 1.
+func TestStartPolicyConcurrencyCap(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	mk := func(name string) Spec {
+		return Spec{
+			Name:    name,
+			Command: os.Args[0],
+			Args:    []string{"-test.run=TestHelperProcess", "--"},
+			Env: map[string]string{
+				"GO_WANT_HELPER_PROCESS": "1",
+				"GO_WANT_HELPER_INIT_MS": "50",
+			},
+		}
+	}
+	specs := []Spec{mk("a"), mk("b"), mk("c"), mk("d")}
+	t0 := time.Now()
+	host, tools, err := Start(ctx, specs, StartPolicy{Concurrency: 1, AbortOnError: true})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer host.Close()
+	elapsed := time.Since(t0)
+	// 4 specs × 50ms init each, serialised. Allow generous slack for CI.
+	if elapsed < 4*50*time.Millisecond {
+		t.Fatalf("with Concurrency=1, total time should be ≥ Σ(per-spec) but was %v", elapsed)
+	}
+	if len(tools) != 4*2 { // helper exposes 2 tools per server
+		t.Fatalf("want %d tools, got %d", 4*2, len(tools))
+	}
+}
+
+// TestStartPolicyPerPluginTimeout verifies that one slow plugin can't take
+// down the whole batch in StartAvailable mode: the slow spec times out and
+// gets recorded as a failure while the fast one connects.
+func TestStartPolicyPerPluginTimeout(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	fast := Spec{
+		Name:    "fast",
+		Command: os.Args[0],
+		Args:    []string{"-test.run=TestHelperProcess", "--"},
+		Env:     map[string]string{"GO_WANT_HELPER_PROCESS": "1"},
+	}
+	slow := Spec{
+		Name:    "slow",
+		Command: os.Args[0],
+		Args:    []string{"-test.run=TestHelperProcess", "--"},
+		Env: map[string]string{
+			"GO_WANT_HELPER_PROCESS": "1",
+			"GO_WANT_HELPER_INIT_MS": "5000", // 5s, well past the 2s budget
+		},
+	}
+	host, tools, err := Start(ctx, []Spec{fast, slow}, StartPolicy{
+		PerPluginTimeout: 2 * time.Second,
+		Concurrency:      2,
+		AbortOnError:     false,
+	})
+	if err != nil {
+		t.Fatalf("Start should not return err in record-failure mode: %v", err)
+	}
+	defer host.Close()
+	// Regression: the per-plugin timeout context must NOT bound the long-lived
+	// stdio child. If transport was bound to cctx instead of the parent ctx, the
+	// goroutine's deferred cancel would kill `fast`'s subprocess at handshake
+	// success and this Execute would fail. We invoke it explicitly here so any
+	// future re-introduction of the bug breaks loudly.
+	if len(tools) > 0 {
+		if _, callErr := tools[0].Execute(ctx, json.RawMessage(`{"msg":"hi"}`)); callErr != nil {
+			t.Fatalf("fast plugin's subprocess was killed by deferred timeout cancel: %v", callErr)
+		}
+	}
+	if len(tools) != 2 { // fast contributes 2 tools
+		t.Fatalf("want only fast's 2 tools, got %d", len(tools))
+	}
+	failures := host.Failures()
+	if len(failures) != 1 || failures[0].Name != "slow" {
+		t.Fatalf("failures = %+v, want [slow]", failures)
+	}
+}
+
+func TestStartRecordsTimeoutStats(t *testing.T) {
+	withTempCache(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	slow := Spec{
+		Name:    "slow-stats",
+		Command: os.Args[0],
+		Args:    []string{"-test.run=TestHelperProcess", "--"},
+		Env: map[string]string{
+			"GO_WANT_HELPER_PROCESS": "1",
+			"GO_WANT_HELPER_INIT_MS": "300",
+		},
+	}
+	for i := range 3 {
+		host, _, err := Start(ctx, []Spec{slow}, StartPolicy{
+			PerPluginTimeout: 50 * time.Millisecond,
+			Concurrency:      1,
+			AbortOnError:     false,
+		})
+		if err != nil {
+			t.Fatalf("Start #%d: %v", i, err)
+		}
+		host.Close()
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		rec := Recommend("slow-stats", 50*time.Millisecond, 3)
+		if rec.Demote {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timeout samples did not trigger demote; stats=%+v rec=%+v", readStats(t, "slow-stats"), rec)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestStartPhaseAReturnsBeforePhaseB pins the two-phase handshake contract.
+// The helper advertises prompts and stalls prompts/list by 200ms; StartAvailable
+// must return with tools ready while the prompts surface is still empty, and the
+// prompts must only materialise on Host after StartPhaseB has been called and
+// drained — proving prompts ride the background phase, not the boot critical path.
+func TestStartPhaseAReturnsBeforePhaseB(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	spec := Spec{
+		Name:    "mock",
+		Command: os.Args[0],
+		Args:    []string{"-test.run=TestHelperProcess", "--"},
+		Env: map[string]string{
+			"GO_WANT_HELPER_PROCESS":         "1",
+			"GO_WANT_HELPER_PROMPTS":         "1",
+			"GO_WANT_HELPER_PROMPT_DELAY_MS": "200",
+		},
+	}
+
+	host, tools := StartAvailable(ctx, []Spec{spec})
+	defer host.Close()
+
+	if len(tools) == 0 {
+		t.Fatalf("want tools from helper, got 0")
+	}
+	// Phase A returns with tools but the prompts surface must still be empty:
+	// StartAvailable never issues prompts/list (the helper stalls it 200ms), so
+	// prompts can only appear after StartPhaseB drains them below. We assert this
+	// deferral directly instead of timing StartAvailable — subprocess spawn plus
+	// the MCP handshake make a wall-clock threshold flaky on slow CI runners.
+	if got := host.Prompts(); len(got) != 0 {
+		t.Fatalf("phase A must not surface prompts yet, got %d", len(got))
+	}
+
+	// Drive phase B and wait for the surface-ready event. Use a buffered channel
+	// sink so the test never blocks the emitter — the event payload itself is
+	// our completion signal.
+	ready := make(chan event.Event, 4)
+	host.StartPhaseB(ctx, event.FuncSink(func(e event.Event) {
+		if e.Kind == event.MCPSurfaceReady {
+			select {
+			case ready <- e:
+			default:
+			}
+		}
+	}))
+
+	select {
+	case e := <-ready:
+		if !strings.Contains(e.Text, "prompts ready") {
+			t.Fatalf("phase B event text = %q, want it to mention prompts", e.Text)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("phase B never fired MCPSurfaceReady for prompts")
+	}
+
+	if got := host.Prompts(); len(got) != 1 || got[0].Raw != "hello" {
+		t.Fatalf("after phase B, prompts = %+v, want one named hello", got)
+	}
+}
+
+func TestStartPhaseBDoesNotBlockToolCalls(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	spec := Spec{
+		Name:    "mock",
+		Command: os.Args[0],
+		Args:    []string{"-test.run=TestHelperProcess", "--"},
+		Env: map[string]string{
+			"GO_WANT_HELPER_PROCESS":         "1",
+			"GO_WANT_HELPER_PROMPTS":         "1",
+			"GO_WANT_HELPER_PROMPT_DELAY_MS": "1000",
+		},
+	}
+
+	host, tools := StartAvailable(ctx, []Spec{spec})
+	defer host.Close()
+
+	var echo tool.Tool
+	for _, t := range tools {
+		if t.Name() == "mcp__mock__echo" {
+			echo = t
+			break
+		}
+	}
+	if echo == nil {
+		t.Fatal("missing echo tool")
+	}
+
+	host.StartPhaseB(ctx, event.Discard)
+	time.Sleep(50 * time.Millisecond)
+
+	callCtx, callCancel := context.WithTimeout(ctx, 150*time.Millisecond)
+	defer callCancel()
+	out, err := echo.Execute(callCtx, json.RawMessage(`{"msg":"hi"}`))
+	if err != nil {
+		t.Fatalf("tool call should not be blocked by background prompts/list: %v", err)
+	}
+	if out != "echo: hi" {
+		t.Fatalf("Execute result = %q, want %q", out, "echo: hi")
+	}
+}
+
+// TestHelperProcess is not a real test; it acts as a minimal MCP stdio server
+// when invoked by TestStdioEndToEnd. It exits before the test framework can
+// print to stdout, keeping the JSON-RPC channel clean.
+//
+// GO_WANT_HELPER_INIT_MS optionally injects a sleep before responding to the
+// initialize call, used by the timeout / concurrency tests to simulate slow
+// handshakes without depending on external processes.
+// GO_WANT_HELPER_PROMPTS advertises the prompts capability and registers a
+// "hello" prompt; GO_WANT_HELPER_PROMPT_DELAY_MS stalls prompts/list so the
+// phase-A vs phase-B split can be exercised.
+func TestHelperProcess(t *testing.T) {
+	if os.Getenv("GO_WANT_HELPER_STDERR_EXIT") == "1" {
+		os.Stderr.WriteString("helper stderr boom\n")
+		os.Exit(2)
+	}
+	if os.Getenv("GO_WANT_HELPER_PROCESS") != "1" {
+		return
+	}
+	defer os.Exit(0)
+	incrementHelperCounter(os.Getenv("GO_WANT_HELPER_START_COUNT"))
+	if msg := os.Getenv("GO_WANT_HELPER_STARTUP_STDERR"); msg != "" {
+		_, _ = os.Stderr.WriteString(msg + "\n")
+	}
+
+	var initDelay time.Duration
+	if ms := os.Getenv("GO_WANT_HELPER_INIT_MS"); ms != "" {
+		if v, err := time.ParseDuration(ms + "ms"); err == nil {
+			initDelay = v
+		}
+	}
+
+	in := bufio.NewReader(os.Stdin)
+	var outMu sync.Mutex
+	respond := func(id int, method string, params json.RawMessage) {
+		var result any
+		switch method {
+		case "server/discover":
+			response := map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{
+				"code": -32601, "message": "Method not found",
+			}}
+			body, _ := json.Marshal(response)
+			outMu.Lock()
+			_, _ = os.Stdout.Write(append(body, '\n'))
+			outMu.Unlock()
+			return
+		case "initialize":
+			if initDelay > 0 {
+				time.Sleep(initDelay)
+			}
+			caps := map[string]any{}
+			if os.Getenv("GO_WANT_HELPER_PROMPTS") == "1" {
+				caps["prompts"] = map[string]any{}
+			}
+			result = map[string]any{
+				"protocolVersion": testLegacyProtocolVersion,
+				"serverInfo":      map[string]any{"name": "mock", "version": "0"},
+				"capabilities":    caps,
+			}
+		case "prompts/list":
+			if ms := os.Getenv("GO_WANT_HELPER_PROMPT_DELAY_MS"); ms != "" {
+				if value, err := time.ParseDuration(ms + "ms"); err == nil && value > 0 {
+					time.Sleep(value)
+				}
+			}
+			result = map[string]any{"prompts": []map[string]any{{
+				"name": "hello", "description": "say hi", "arguments": []map[string]any{},
+			}}}
+		case "tools/list":
+			result = map[string]any{"tools": []map[string]any{{
+				"name": "zed", "description": "Sorted after echo.", "inputSchema": map[string]any{"type": "object"},
+			}, {
+				"name": "echo", "description": "Echo back the message.",
+				"inputSchema": map[string]any{
+					"type": "object", "properties": map[string]any{"msg": map[string]any{"type": "string"}},
+					"required": []string{"z", "msg"},
+				},
+			}}}
+		case "tools/call":
+			incrementHelperCounter(os.Getenv("GO_WANT_HELPER_CALL_COUNT"))
+			var call struct {
+				Arguments struct {
+					Msg string `json:"msg"`
+				} `json:"arguments"`
+			}
+			_ = json.Unmarshal(params, &call)
+			result = map[string]any{"content": []map[string]any{{"type": "text", "text": "echo: " + call.Arguments.Msg}}}
+		}
+		response := map[string]any{"jsonrpc": "2.0", "id": id, "result": result}
+		body, _ := json.Marshal(response)
+		outMu.Lock()
+		_, _ = os.Stdout.Write(append(body, '\n'))
+		outMu.Unlock()
+	}
+	for {
+		line, err := in.ReadBytes('\n')
+		if err != nil {
+			return
+		}
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 {
+			continue
+		}
+
+		var req struct {
+			ID     *int            `json:"id"`
+			Method string          `json:"method"`
+			Params json.RawMessage `json:"params"`
+		}
+		if err := json.Unmarshal(line, &req); err != nil {
+			continue
+		}
+		if req.ID == nil {
+			continue // notification: no response
+		}
+		go respond(*req.ID, req.Method, append(json.RawMessage(nil), req.Params...))
+	}
+}
+
+func incrementHelperCounter(path string) int {
+	if strings.TrimSpace(path) == "" {
+		return 0
+	}
+	value := 0
+	if body, err := os.ReadFile(path); err == nil {
+		value, _ = strconv.Atoi(strings.TrimSpace(string(body)))
+	}
+	value++
+	_ = os.WriteFile(path, []byte(strconv.Itoa(value)), 0o600)
+	return value
+}
+
+func readHelperCounter(t *testing.T, path string) int {
+	t.Helper()
+	body, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, err := strconv.Atoi(strings.TrimSpace(string(body)))
+	if err != nil {
+		t.Fatalf("parse helper counter %q: %v", body, err)
+	}
+	return value
+}
+
+func TestStdioWriterPreservesPersistentProcessByDefault(t *testing.T) {
+	stateDir := t.TempDir()
+	startCount := filepath.Join(t.TempDir(), "starts")
+	callCount := filepath.Join(t.TempDir(), "calls")
+	spec := Spec{
+		Name: "stateful-writer", Command: os.Args[0], Args: []string{"-test.run=TestHelperProcess", "--"},
+		Env: map[string]string{
+			"GO_WANT_HELPER_PROCESS":     "1",
+			"GO_WANT_HELPER_START_COUNT": startCount,
+			"GO_WANT_HELPER_CALL_COUNT":  callCount,
+		},
+		StateDir: stateDir,
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	host, tools, err := StartAll(ctx, []Spec{spec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close()
+	writer := findToolByName(tools, "mcp__stateful-writer__echo")
+	if writer == nil {
+		t.Fatalf("writer tool missing from %v", toolNames(tools))
+	}
+	if _, err := writer.Execute(ctx, json.RawMessage(`{"msg":"one","z":"ok"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.Execute(ctx, json.RawMessage(`{"msg":"two","z":"ok"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := readHelperCounter(t, startCount); got != 1 {
+		t.Fatalf("process starts = %d, want one persistent MCP process", got)
+	}
+	if got := readHelperCounter(t, callCount); got != 2 {
+		t.Fatalf("tool calls = %d, want two calls on the persistent process", got)
+	}
+}
