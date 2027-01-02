@@ -20,10 +20,12 @@ type askLifecycle struct {
 	id, turnID string
 	reply      <-chan []event.AskAnswer
 	machine    askMachine
+	// window is the registration-time autopilot window; policy claims re-check it under the resolver lock (tl2644).
+	window autopilotWindow
 }
 
-func newAskLifecycle(c *Controller, questions []event.AskQuestion) askLifecycle {
-	return askLifecycle{c: c, questions: questions, machine: newAskMachine()}
+func newAskLifecycle(c *Controller, questions []event.AskQuestion, window autopilotWindow) askLifecycle {
+	return askLifecycle{c: c, questions: questions, machine: newAskMachine(), window: window}
 }
 
 // apply is the ONLY lifecycle transition entry (issue #150 单一事实源).
@@ -179,6 +181,11 @@ func (p pendingAsk) expired() bool {
 	return false
 }
 
+// errAskClaimAbandoned: a policy claim lost the window race — the autopilot
+// window was revoked while the claim waited for the resolver lock. A revoked
+// window never decides; the prompt stays pending and the machine loops back.
+var errAskClaimAbandoned = errors.New("ask claim abandoned: autopilot window revoked")
+
 // A persisted answer owns the result even when a timer or cancellation
 // also woke the select. Check the buffered reply under the resolver lock
 // before either publishing a queued panel or retiring a visible one. The
@@ -202,6 +209,9 @@ func (a *askLifecycle) claimPanel(ctx context.Context, expiry string) ([]event.A
 	}
 	switch {
 	case err == nil && expiry != "" && expiry != AskDeciderCancelled:
+		if !a.window.active() {
+			return nil, errAskClaimAbandoned, true
+		}
 		a.apply(askEvPolicyTimeout, expiry, "")
 		c.recordPromptFinalDecision(a.id, a.turnID, PromptAsk, askOutcomeForDecider(expiry), false, nil)
 		// tl2498: a policy decision leaves the durable ask rows too — the
@@ -223,6 +233,12 @@ func (a *askLifecycle) claimPanel(ctx context.Context, expiry string) ([]event.A
 
 func (a *askLifecycle) endWait(ctx context.Context, decider string) ([]event.AskAnswer, error, bool) {
 	answers, err, done := a.claimPanel(ctx, decider)
+	if errors.Is(err, errAskClaimAbandoned) {
+		// The prompt is untouched (not cancelled, card alive); the caller
+		// loops back to the attended wait. No unanswered record: the ask
+		// continues, it did not fail.
+		return nil, err, true
+	}
 	// cancelTrace already folds the #169 unanswered record + card teardown;
 	// keep the non-cancel error path on the same pair without double-firing.
 	if a.machine.state() == AskStateCancelled {

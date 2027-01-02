@@ -1,10 +1,7 @@
 package control
 
 import (
-	"context"
 	"time"
-
-	"reasonix/internal/event"
 )
 
 // Each arm gets a distinct channel. Closing it wakes parked timers too,
@@ -45,37 +42,4 @@ func (w autopilotWindow) askTimers(reversible, explicitGrant bool) (interactive,
 		return false, false, 0
 	}
 	return reversible, !reversible, w.askWait.Milliseconds()
-}
-
-// The resolver holds promptResolveMu through its buffered send. The sole
-// receiver can safely return to the select for that reply, cancellation or
-// revocation. A missing owner without a reply is never an expiry grant.
-func (c *Controller) claimAskExpiry(ctx context.Context, id string, reply <-chan []event.AskAnswer, window autopilotWindow) (bool, error) {
-	c.promptResolveMu.Lock()
-	defer c.promptResolveMu.Unlock()
-	if len(reply) != 0 || ctx.Err() != nil {
-		return false, nil
-	}
-	if _, ok := c.promptOwner.Identity(id); !ok {
-		return false, context.Canceled
-	}
-	if !window.active() {
-		return false, nil
-	}
-	c.cancelOwnedPromptLocked(id)
-	return true, nil
-}
-
-// Done and the winning reply can both be ready after a lost timer race.
-// Never overwrite an adopted answer with an unanswered receipt.
-func (c *Controller) cancelOrReceiveAsk(id string, reply <-chan []event.AskAnswer) ([]event.AskAnswer, bool) {
-	c.promptResolveMu.Lock()
-	defer c.promptResolveMu.Unlock()
-	select {
-	case answers := <-reply:
-		return answers, true
-	default:
-		c.cancelOwnedPromptLocked(id)
-		return nil, false
-	}
 }
